@@ -10,6 +10,9 @@ var CONFIG = {
   // Open incidents come from the Recon Apps Script's config call (read-only, same list every WRI field app
   // uses) until the SCAT API serves them through WRIServiceLib.
   API_URL: 'https://script.google.com/macros/s/AKfycbzJ9Jniz2PZ99rShnFHT_mtsug92C7W4RiOwh7hTDc2SUIBnrsSxuzcie1Y1yfRcne1/exec',
+  // WRI Drone Cloud (Cody's wri-drone-cloud): its photo inbox (POST /api/inbox, incident Gateway PIN, CORS for
+  // whitewaterrescue.github.io) lists the incident's drone photos with 6 h signed links -- Drone photos picker.
+  DRONE_SERVER: 'https://drone.whitewaterrescue.com',
   MAX_PHOTOS: 10,          // per record (phone storage)
   PHOTO_EDGE: 1600,        // px, longest edge after downscale
   PHOTO_QUALITY: 0.8,      // JPEG

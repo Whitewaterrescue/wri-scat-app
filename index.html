@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
   <!-- ?v= stamps = APP_VERSION in sw.js; bump both together -->
-  <link rel="stylesheet" href="css/app.css?v=2026-11-30-1">
+  <link rel="stylesheet" href="css/app.css?v=2026-11-30-2">
 </head>
 <body>
   <header class="header">
@@ -71,7 +71,7 @@
       <div class="coords" id="scCoords">No location yet</div>
       <div class="map-wrap"><div id="scMap"></div><div class="map-msg" id="scMapMsg">Map needs signal. Use GPS or type the coordinates.</div>
         <!-- Drone SCAT (?drone=1): the incident's drones on this map + drop a point under the selected one -->
-        <div class="dronebar hidden" id="scDroneBar"><span id="scDroneTxt"></span><select id="scDronePick" class="hidden" aria-label="Drone"></select><label class="dfollow"><input type="checkbox" id="scDroneFollow" checked> Follow</label><button type="button" class="hdr-btn" id="scDroneUse" disabled>&#128205; Use drone position</button></div></div>
+        <div class="dronebar hidden" id="scDroneBar"><span id="scDroneTxt"></span><select id="scDronePick" class="hidden" aria-label="Drone"></select><label class="dfollow"><input type="checkbox" id="scDroneFollow" checked> Follow</label></div></div>
       <div class="hint center">Tap the map to drop or move the point.</div>
       <!-- WRI fork 2026-11-17: after a point is dropped the nearest segment is picked and the crew confirms it -->
       <div class="segask hidden" id="scSegAsk"></div>
@@ -250,6 +250,7 @@
     <section class="sstep" data-skey="photos">
       <div class="sq">Photos<small>Looking downstream first, then the oil up close. They upload one at a time, so weak signal still works.</small></div>
       <button class="btn btn-next btn-big" type="button" id="scCam">📷 Take a photo</button>
+      <button class="btn btn-next btn-big hidden" type="button" id="scDronePh">🚁 Drone photos</button>
       <button class="btn btn-ghost btn-big" type="button" id="scGal" style="margin-top:10px">🖼️ Add from the phone</button>
       <input type="file" id="scCamInput" accept="image/*" capture="environment" hidden>
       <input type="file" id="scGalInput" multiple hidden>
@@ -308,12 +309,12 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="js/config.js?v=2026-11-30-1"></script>
-  <script src="js/store.js?v=2026-11-30-1"></script>
-  <script src="js/api.js?v=2026-11-30-1"></script>
-  <script src="js/outbox.js?v=2026-11-30-1"></script>
-  <script src="js/forms.js?v=2026-11-30-1"></script>
-  <script src="js/shell.js?v=2026-11-30-1"></script>
+  <script src="js/config.js?v=2026-11-30-2"></script>
+  <script src="js/store.js?v=2026-11-30-2"></script>
+  <script src="js/api.js?v=2026-11-30-2"></script>
+  <script src="js/outbox.js?v=2026-11-30-2"></script>
+  <script src="js/forms.js?v=2026-11-30-2"></script>
+  <script src="js/shell.js?v=2026-11-30-2"></script>
   <!-- Reference photos (NOAA job aid): one sheet shared by every tile screen; see ref/README.md -->
   <div class="refsheet hidden" id="scRefSheet">
     <div class="refpanel">
@@ -322,10 +323,19 @@
       <div class="refcredit" id="scRefCredit"></div>
     </div>
   </div>
-  <script src="js/scat-ref.js?v=2026-11-30-1"></script>
-  <script src="js/scat-packet.js?v=2026-11-30-1"></script>
-  <script src="js/overlays.js?v=2026-11-30-1"></script>
-  <script src="js/scat-ui.js?v=2026-11-30-1"></script>
+  <!-- Drone photos (Caleb 2026-11-30): the incident's photos from the WRI Drone Cloud inbox, picked into the record -->
+  <div class="refsheet hidden" id="scDphSheet">
+    <div class="refpanel dphpanel">
+      <div class="refhead"><div class="reftitle">Drone photos</div><button class="btn btn-ghost" type="button" id="scDphClose">Close</button></div>
+      <div class="dphbar"><span id="scDphMsg">Loading…</span><button class="btn btn-ghost" type="button" id="scDphReload">Refresh</button></div>
+      <div class="reflist"><div class="dphgrid" id="scDphGrid"></div></div>
+      <div class="dphfoot"><button class="btn btn-next" type="button" id="scDphAdd" disabled>Add selected</button></div>
+    </div>
+  </div>
+  <script src="js/scat-ref.js?v=2026-11-30-2"></script>
+  <script src="js/scat-packet.js?v=2026-11-30-2"></script>
+  <script src="js/overlays.js?v=2026-11-30-2"></script>
+  <script src="js/scat-ui.js?v=2026-11-30-2"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });

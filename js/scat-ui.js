@@ -479,8 +479,11 @@
     return (s && s.name) || id;
   }
   function renderWhere() {
-    $('scWhereQ').innerHTML = F.phase === 'endpoint' ? 'Which segment are you reviewing?<small>Use your location to sort the list, then tap the segment.</small>'
-                                                     : 'Where are you?<small>Use your location, then tap your segment. One is enough.</small>';
+    $('scWhereQ').innerHTML = DRONE
+      ? (F.phase === 'endpoint' ? 'Which segment is the drone reviewing?<small>The point starts under the drone. Click the map where the camera is looking, then pick the segment.</small>'
+                                : 'Where is the drone looking?<small>The point starts under the drone. Click the map where the camera is looking, then pick the segment.</small>')
+      : F.phase === 'endpoint' ? 'Which segment are you reviewing?<small>Use your location to sort the list, then tap the segment.</small>'
+                               : 'Where are you?<small>Use your location, then tap your segment. One is enough.</small>';
     $('scPacketBar').classList.toggle('hidden', F.phase !== 'endpoint');
     if (F.lat == null && !F.segment) hideSegAsk();   // a fresh record: no question left over from the last one
     $('scNoSegNote').value = String(F.no_segment_reason || '').split(' — ')[1] || '';
@@ -672,6 +675,17 @@
     if (target === F && view) { placeMarker(); if (from !== 'map') view.goTo({ center: [F.lon, F.lat], zoom: Math.max(view.zoom, 15) }).catch(function () {}); }
     if (target === F && F.phase && !F.sub && cur().section === 'where') { autoPickSegment(); renderSegments(); }   // re-sort nearest-first
   }
+  // Drone SCAT (Caleb 2026-11-30: "the scat app should use drone location instead of use my location"):
+  // in drone mode every location button takes the selected drone's ground point (the spot UNDER it).
+  var LOC_LABEL = DRONE ? '🚁 Use drone position' : '📍 Use My Location';
+  function locate(btnId, onFix) {
+    if (!DRONE) { gps(btnId, function (la, lo, acc) { onFix(la, lo, acc, 'gps'); }); return; }
+    var d = droneCur(), b = $(btnId);
+    if (!d) { A.toast(droneMsg || 'No drone is reporting for this incident. Click the map instead.', 5000); return; }
+    b.classList.add('ok'); b.textContent = '🚁 Drone position used ✓ (click to update)';
+    onFix(d.lat, d.lon, null, 'drone');
+    A.toast('Point set under the drone. Click the map to move it to what the camera shows.', 4000);
+  }
   function gps(btnId, onFix) {
     var b = $(btnId);
     if (!navigator.geolocation) { A.toast('This phone has no GPS access. Type the coordinates.'); return; }
@@ -720,12 +734,12 @@
   }
   function renderZoneGps() {
     var d = data(), isPit = F.sub.items === 'pits';
-    $('scZq').innerHTML = isPit ? 'Where is the pit?' + (SPLIT ? '<small>Click the map, or use your location.</small>' : '')
-      : 'Where does the oiled zone start?' + (SPLIT ? '<small>Click the map at the upstream end, then at the downstream end (optional). Or use your location.</small>'
+    $('scZq').innerHTML = isPit ? 'Where is the pit?' + (SPLIT ? '<small>Click the map, or ' + (DRONE ? 'use the drone position' : 'use your location') + '.</small>' : '')
+      : 'Where does the oiled zone start?' + (SPLIT ? '<small>Click the map at the upstream end, then at the downstream end (optional). Or ' + (DRONE ? 'use the drone position' : 'use your location') + '.</small>'
                                                      : '<small>Stand at the upstream end and tap.</small>');
     drawWorkPts();
     $('scZCoords').textContent = d.start_lat != null ? d.start_lat.toFixed(6) + ', ' + d.start_lon.toFixed(6) + (d.start_acc != null ? '  ± ' + d.start_acc + ' m' : '') : 'No location yet';
-    $('scZGps').textContent = d.start_lat != null ? '📍 Start captured ✓ (tap to refresh)' : '📍 Use My Location';
+    $('scZGps').textContent = d.start_lat != null ? (DRONE ? '🚁 Start set ✓ (click to use the drone again)' : '📍 Start captured ✓ (tap to refresh)') : LOC_LABEL;
     $('scZGps').classList.toggle('ok', d.start_lat != null);
     $('scZEndBox').classList.toggle('hidden', isPit);
     $('scZEndCoords').textContent = d.end_lat != null ? d.end_lat.toFixed(6) + ', ' + d.end_lon.toFixed(6) : 'Not marked (uses the start)';
@@ -1104,7 +1118,7 @@
   function next() {
     var s = cur(), d = data(), skipped = F.sub ? F.sub.skipped : F.skipped;
     if (s.section === 'where') { var m = check1(); if (m) { A.toast(m); return; } }
-    if (s.required && !hasData(s, d)) { A.toast(s.section === 'str' ? ((d.str.scores && d.str.scores.length) ? 'Tap at least one method you recommend (Natural Recovery = leave it to recover).' : 'No methods are mapped here: write the treatment plan in the notes.') : s.section === 'zonegps' ? (SPLIT ? 'Click the map or use your location: a ' : 'Tap Use My Location: a ') + (F.sub.items === 'pits' ? 'pit' : 'zone') + ' needs a point.' : s.section === 'decision' ? 'The decision is the record: tap one of the three.' : 'Tap an answer.'); return; }
+    if (s.required && !hasData(s, d)) { A.toast(s.section === 'str' ? ((d.str.scores && d.str.scores.length) ? 'Tap at least one method you recommend (Natural Recovery = leave it to recover).' : 'No methods are mapped here: write the treatment plan in the notes.') : s.section === 'zonegps' ? (SPLIT ? (DRONE ? 'Click the map or use the drone position: a ' : 'Click the map or use your location: a ') : 'Tap Use My Location: a ') + (F.sub.items === 'pits' ? 'pit' : 'zone') + ' needs a point.' : s.section === 'decision' ? 'The decision is the record: tap one of the three.' : 'Tap an answer.'); return; }
     if (s.single && !s.preset && !hasData(s, d)) { A.toast('Tap an answer, or Skip.'); return; }
     // Next on an empty optional screen counts as a skip: "skipped, not empty" holds either way
     if (hasData(s, d)) delete skipped[s.key]; else if (!s.required && s.key !== 'review' && s.section !== 'where') skipped[s.key] = true;
@@ -1120,7 +1134,7 @@
   }
   function render() {
     if (!F) return;
-    if (DRONE) renderDroneBar();   // 'Use drone position' follows the step
+    if (DRONE) { renderDroneBar(); autoDroneWhere(); }
     var s = cur();
     if (!F.phase) { showPhase(); return; }
     $('scPhaseName').textContent = F.phase === 'recon' ? 'Recon SCAT' : F.phase === 'endpoint' ? 'Endpoint Review' : 'SCAT Survey';
@@ -1325,8 +1339,8 @@
     if (keep) { F.segment = keep.segment; F.segmentLabel = keep.segmentLabel; F.bank = keep.bank; F.lat = keep.lat; F.lon = keep.lon; F.acc = keep.acc; }
     ['scSegSearch', 'scLat', 'scLon', 'scNotes', 'scTileNote', 'scTileNum', 'scItemNotes', 'scStrNotes', 'scExtentNum', 'scWhatLeft', 'scLookDate'].forEach(function (id) { $(id).value = ''; });
     if (F.lat != null) setLoc(F, F.lat, F.lon, F.acc, 'restore', 'scCoords', 'scLat', 'scLon');
-    else { $('scCoords').textContent = 'No location yet'; $('scGps').textContent = '📍 Use My Location'; $('scGps').classList.remove('ok'); placeMarker(); }
-    $('scEndGps').textContent = '📍 Mark the end'; $('scEndGps').classList.remove('ok');
+    else { $('scCoords').textContent = 'No location yet'; $('scGps').textContent = LOC_LABEL; $('scGps').classList.remove('ok'); placeMarker(); }
+    $('scEndGps').textContent = DRONE ? '🚁 Mark the end at the drone' : '📍 Mark the end'; $('scEndGps').classList.remove('ok');
     $('scLocBox').classList.add('hidden');
     go(keep ? 1 : 0);   // same segment: straight to the first question
   }
@@ -1372,6 +1386,126 @@
       // the API did not answer as itself: say so and keep the box, rather than saving a PIN that was never checked
       $('scPinMsg').textContent = 'Could not reach the SCAT API (' + (e.message || e.code) + '). Check the signal, or the link that switched the tab on, and try again.';
     });
+  }
+
+  // ---------- Drone photos (Caleb 2026-11-30: "photos from the drone should be able to be added to the survey") ----------
+  // The WRI Drone Cloud keeps every photo Pilot 2 uploads for the incident; its inbox (POST /api/inbox, the
+  // incident Gateway PIN, CORS-open to this site) lists them with 6 h signed links. Picked photos are downloaded
+  // here and go through the SAME path as camera photos (downscale -> record -> outbox -> scat_photo), carrying
+  // the drone's position + time in their description. Thumbnails = the JPEG's embedded EXIF preview, read with
+  // a 64 KB range request (a full drone JPEG is 5-10 MB). We never mark photos filed: the inbox is Field Forms'
+  // workflow, and a photo can serve a SCAT record and a recon both.
+  var dph = { items: [], sel: {}, busy: false };
+  function dphOpen() {
+    if (!S.incident) { A.toast('Pick the incident at the top first.'); return; }
+    if (!navigator.onLine) { A.toast('Drone photos need signal.'); return; }
+    $('scDphSheet').classList.remove('hidden');
+    $('scDphSheet').classList.toggle('dph-center', SPLIT);
+    dph.sel = {};
+    dphLoad();
+  }
+  function dphClose() { $('scDphSheet').classList.add('hidden'); }
+  function dphHad() {
+    var had = {};
+    (F && F.photos || []).forEach(function (p) { if (p.droneId) had[p.droneId] = true; });
+    return had;
+  }
+  function dphLoad() {
+    $('scDphMsg').textContent = 'Loading the drone photos…';
+    $('scDphGrid').innerHTML = '';
+    Promise.all([Outbox.scopedPinFor(SCOPE), Store.deviceId()]).then(function (a) {
+      if (!a[0]) throw new Error('Enter the incident PIN first.');
+      return fetch(CONFIG.DRONE_SERVER + '/api/inbox', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ incident_id: S.incident.incident_id, pin: a[0], device: a[1] }) });
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) throw new Error(j.message || ('Drone server ' + r.status));
+        return j;
+      });
+    }).then(function (j) {
+      dph.items = (j.items || []).filter(function (m) { return m && m.url; }).sort(function (x, y) { return (y.taken || 0) - (x.taken || 0); });
+      dphRender();
+    }, function (e) { $('scDphMsg').textContent = 'Could not load the drone photos: ' + (e && e.message ? e.message : e); });
+  }
+  function dphWhen(t) {
+    if (!t) return '';
+    var d = new Date(t), mins = Math.round((Date.now() - t) / 60000);
+    var hm = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return mins < 60 ? hm + ' (' + Math.max(0, mins) + ' min ago)' : mins < 24 * 60 ? hm + ' today' : d.toLocaleDateString() + ' ' + hm;
+  }
+  function dphRender() {
+    var had = dphHad(), n = Object.keys(dph.sel).length;
+    $('scDphMsg').textContent = !dph.items.length ? 'No drone photos for this incident yet. They show up a few minutes after the pilot uploads them.'
+      : dph.items.length + ' photo' + (dph.items.length === 1 ? '' : 's') + ', newest first. Click to pick.' + (n ? '  ' + n + ' picked.' : '');
+    $('scDphGrid').innerHTML = dph.items.map(function (m, i) {
+      var cls = 'dph' + (had[m.id] ? ' had' : dph.sel[m.id] ? ' on' : '');
+      var alt = m.rel_alt != null ? ' · ' + Math.round(m.rel_alt * 3.28084) + ' ft' : '';
+      return '<button type="button" class="' + cls + '" data-i="' + i + '"><img alt="" data-i="' + i + '"><span class="cap">' +
+        A.esc(dphWhen(m.taken)) + A.esc(alt) + (m.pilot ? '<br>' + A.esc(m.pilot) : '') + (had[m.id] ? '<br>already in this record' : '') + '</span></button>';
+    }).join('');
+    [].forEach.call($('scDphGrid').querySelectorAll('img'), function (img) { dphThumb(dph.items[Number(img.dataset.i)], img); });
+    var room = CONFIG.MAX_PHOTOS - ((F && F.photos) || []).length;
+    $('scDphAdd').disabled = !n || dph.busy;
+    $('scDphAdd').textContent = dph.busy ? 'Adding…' : n > room ? 'Add ' + room + ' (record holds ' + CONFIG.MAX_PHOTOS + ')' : 'Add ' + (n || '') + ' selected';
+  }
+  var dphThumbs = {};
+  function dphThumb(m, img) {
+    if (!m) return;
+    if (dphThumbs[m.id]) { img.src = dphThumbs[m.id]; return; }
+    fetch(m.url, { headers: { Range: 'bytes=0-65535' } }).then(function (r) { return r.arrayBuffer(); }).then(function (buf) {
+      var b = new Uint8Array(buf), start = -1, end = -1;
+      for (var i = 4; i < b.length - 3; i++) {   // the embedded preview: a second JPEG (FFD8FF) inside the EXIF block
+        if (start < 0 && b[i] === 0xFF && b[i + 1] === 0xD8 && b[i + 2] === 0xFF) start = i;
+        else if (start >= 0 && b[i] === 0xFF && b[i + 1] === 0xD9) { end = i + 2; break; }
+      }
+      if (start < 0 || end < 0) throw new Error('no preview');
+      dphThumbs[m.id] = URL.createObjectURL(new Blob([b.slice(start, end)], { type: 'image/jpeg' }));
+      img.src = dphThumbs[m.id];
+    }).catch(function () { img.loading = 'lazy'; img.src = m.url; });   // no preview: the full photo
+  }
+  function dphPick(i) {
+    var m = dph.items[i]; if (!m || dph.busy || dphHad()[m.id]) return;
+    if (dph.sel[m.id]) delete dph.sel[m.id]; else dph.sel[m.id] = true;
+    dphRender();
+  }
+  function dphAdd() {
+    if (!F || dph.busy) return;
+    var want = dph.items.filter(function (m) { return dph.sel[m.id]; });
+    var room = CONFIG.MAX_PHOTOS - F.photos.length;
+    if (room <= 0) { A.toast('Up to ' + CONFIG.MAX_PHOTOS + ' photos per record. Save another record for more.'); return; }
+    if (want.length > room) A.toast('Adding the first ' + room + ': a record holds ' + CONFIG.MAX_PHOTOS + ' photos.');
+    want = want.slice(0, room);
+    dph.busy = true; dphRender();
+    var added = 0, tag = F._photoTag || '';
+    want.reduce(function (p, m) {
+      return p.then(function () {
+        $('scDphMsg').textContent = 'Downloading ' + (added + 1) + ' of ' + want.length + '…';
+        return fetch(m.url).then(function (r) { if (!r.ok) throw new Error('download failed (' + r.status + ')'); return r.blob(); })
+          .then(function (blob) { return A.downscale(blob); })
+          .then(function (small) {
+            var meta = JSON.stringify({ t: m.taken || Date.now(), lat: m.lat, lon: m.lng, segment: F.segment, phase: F.phase, tag: tag,
+                                        src: 'drone', drone_photo: m.id, rel_alt: m.rel_alt, yaw: m.yaw, pilot: m.pilot || '', aircraft: m.aircraft || '' });
+            F.photos.push({ blob: small, name: m.name || 'drone.jpg', url: URL.createObjectURL(small), meta: meta, tag: tag, droneId: m.id });
+            added++;
+          });
+      }).catch(function (e) { A.toast((m.name || 'A photo') + ': ' + (e && e.message ? e.message : e), 5000); });
+    }, Promise.resolve()).then(function () {
+      dph.busy = false; dph.sel = {}; F._photoTag = '';
+      renderPhotos(); render();
+      if (added) { A.toast(added + ' drone photo' + (added === 1 ? '' : 's') + ' added.'); dphClose(); } else dphRender();
+    });
+  }
+  function setupDronePhotos() {
+    // desk (drone mode or the desktop layout): the drone's photos are the main source; phones keep the camera
+    if (!SPLIT) return;
+    $('scDronePh').classList.remove('hidden');
+    if (DRONE) { $('scCam').classList.add('hidden'); $('scGal').textContent = '🖼️ Add from this computer'; $('scGal').style.marginTop = '10px'; }
+    $('scDronePh').addEventListener('click', dphOpen);
+    $('scDphClose').addEventListener('click', dphClose);
+    $('scDphReload').addEventListener('click', dphLoad);
+    $('scDphAdd').addEventListener('click', dphAdd);
+    $('scDphGrid').addEventListener('click', function (e) { var b = e.target.closest('.dph'); if (b) dphPick(Number(b.dataset.i)); });
+    $('scDphSheet').addEventListener('click', function (e) { if (e.target === this && !dph.busy) dphClose(); });
   }
 
   // ---------- desktop split (Caleb 2026-11-20): big map left on every step, the questions on the right ----------
@@ -1449,7 +1583,7 @@
     }).then(function (d) {
       droneData = { drones: d.drones || [], tracks: d.tracks || [] }; droneMsg = '';
     }, function (e) { droneMsg = 'Drone positions: ' + (e && e.message ? e.message : String(e)); }).then(function () {
-      drawDrones(); renderDroneBar();
+      drawDrones(); renderDroneBar(); autoDroneWhere();
       clearTimeout(droneTimer); droneTimer = setTimeout(dronePoll, DRONE_POLL_MS);
     });
   }
@@ -1481,8 +1615,7 @@
   function renderDroneBar() {
     var bar = $('scDroneBar'); if (!bar || !DRONE) return;
     bar.classList.remove('hidden');
-    var live = liveDrones(), d = droneCur(), sec = F && F.phase ? cur().section : '';
-    var takes = !!(F && F.phase && (sec === 'zonegps' || (sec === 'extent' && !F.sub) || (!F.sub && sec === 'where')));
+    var live = liveDrones(), d = droneCur();
     var txt = droneMsg ? droneMsg : !live.length ? 'No drone reporting for this incident.'
       : (d.model || 'Drone') + (d.pilot ? ' · ' + d.pilot : '') + (d.alt_m != null ? ' · ' + Math.round(d.alt_m * 3.28084) + ' ft' : '') +
         (d.battery != null ? ' · ' + d.battery + '%' : '');
@@ -1494,17 +1627,16 @@
       if (pick.dataset.h !== h) { pick.innerHTML = h; pick.dataset.h = h; }
       pick.classList.remove('hidden');
     } else pick.classList.add('hidden');
-    var use = $('scDroneUse');
-    use.disabled = !d || !takes;
-    use.title = !d ? 'No live drone' : !takes ? 'This step does not take a point' : 'Drop the point under the drone';
   }
-  function droneUse() {
-    var d = droneCur(); if (!d || !F || !F.phase) return;
-    var sec = cur().section;
-    if (sec === 'zonegps' || (sec === 'extent' && !F.sub)) mapPoint(sec, d.lat, d.lon);
-    else if (!F.sub && sec === 'where') setLoc(F, d.lat, d.lon, null, 'drone', 'scCoords', 'scLat', 'scLon');
-    else return;
-    A.toast('Point set under the drone. Click the map to move it onto what the camera shows.', 4000);
+  /** Drone mode: a fresh record's Where point starts under the selected drone (once per record; a click on
+   *  the map or the button moves it). Runs on render and whenever drone positions arrive. */
+  function autoDroneWhere() {
+    if (!DRONE || !F || !F.phase || F.sub || F.lat != null || F._droneAuto) return;
+    if (cur().section !== 'where') return;
+    var d = droneCur(); if (!d) return;
+    F._droneAuto = true;
+    $('scGps').classList.add('ok'); $('scGps').textContent = '🚁 Drone position used ✓ (click to update)';
+    setLoc(F, d.lat, d.lon, null, 'drone', 'scCoords', 'scLat', 'scLon');
   }
   // header button: Drone (desktop) <-> Exit drone. Embedded in the SCAT Shoreline page = ask it to swap its frame
   // (it holds the session + PIN); on its own = open drone.html here with this incident + the saved PIN.
@@ -1526,7 +1658,9 @@
   function setupDrone() {
     setupDroneBtn();
     if (!DRONE) return;
-    $('scDroneUse').addEventListener('click', droneUse);
+    $('scGps').textContent = LOC_LABEL; $('scZGps').textContent = LOC_LABEL;
+    $('scZEndGps').textContent = '🚁 Mark the downstream end at the drone (optional)';
+    $('scEndGps').textContent = '🚁 Mark the end at the drone';
     $('scDroneFollow').addEventListener('change', function () { setFollow(this.checked); if (droneFollow) drawDrones(); });
     $('scDronePick').addEventListener('change', function () { droneSel = this.value; setFollow(true); drawDrones(); renderDroneBar(); });
     window.addEventListener('incident:changed', function () { droneData = { drones: [], tracks: [] }; dronePoll(); });
@@ -1567,7 +1701,7 @@
     });
     $('scSegPicked').addEventListener('click', function (e) { if (e.target.id === 'scSegClear') { F.segment = ''; F.segmentLabel = ''; renderWhere(); } });
     $('scBank').addEventListener('click', function (e) { var b = e.target.closest('.tile'); if (b) { F.bank = F.bank === b.dataset.code ? '' : b.dataset.code; renderWhere(); } });
-    $('scGps').addEventListener('click', function () { gps('scGps', function (la, lo, acc) { setLoc(F, la, lo, acc, 'gps', 'scCoords', 'scLat', 'scLon'); }); });
+    $('scGps').addEventListener('click', function () { locate('scGps', function (la, lo, acc, from) { setLoc(F, la, lo, acc, from, 'scCoords', 'scLat', 'scLon'); }); });
     $('scTypeLoc').addEventListener('click', function () { $('scLocBox').classList.toggle('hidden'); });
     $('scLat').addEventListener('input', typed); $('scLon').addEventListener('input', typed);
     ['scLatHemi', 'scLonHemi'].forEach(function (id) {
@@ -1590,11 +1724,11 @@
     $('scTeamMembers').addEventListener('input', function () { F.team_members = this.value; });
     $('scExtentTiles').addEventListener('click', function (e) { var b = e.target.closest('.tile'); if (b) onExtentTile(b.dataset.code); });
     $('scExtentNum').addEventListener('input', function () { F.length_surveyed_m = this.value === '' ? '' : Number(this.value); });
-    $('scEndGps').addEventListener('click', function () { gps('scEndGps', function (la, lo) { F.end_lat = la; F.end_lon = lo; $('scEndGps').textContent = '📍 End marked ✓'; renderExtent(); }); });
+    $('scEndGps').addEventListener('click', function () { locate('scEndGps', function (la, lo) { F.end_lat = la; F.end_lon = lo; $('scEndGps').textContent = '📍 End marked ✓'; renderExtent(); }); });
     $('scItemsAdd').addEventListener('click', function () { openItem(cur().items, null); });
     $('scItemsList').addEventListener('click', function (e) { var b = e.target.closest('button[data-i]'); if (b) openItem(cur().items, Number(b.dataset.i)); });
-    $('scZGps').addEventListener('click', function () { gps('scZGps', function (la, lo, acc) { var d = data(); d.start_lat = la; d.start_lon = lo; d.start_acc = Math.round(acc); renderZoneGps(); }); });
-    $('scZEndGps').addEventListener('click', function () { gps('scZEndGps', function (la, lo) { var d = data(); d.end_lat = la; d.end_lon = lo; renderZoneGps(); }); });
+    $('scZGps').addEventListener('click', function () { locate('scZGps', function (la, lo, acc) { var d = data(); d.start_lat = la; d.start_lon = lo; d.start_acc = acc == null ? null : Math.round(acc); renderZoneGps(); }); });
+    $('scZEndGps').addEventListener('click', function () { locate('scZEndGps', function (la, lo) { var d = data(); d.end_lat = la; d.end_lon = lo; renderZoneGps(); }); });
     $('scItemNotes').addEventListener('input', function () { data().notes = this.value; });
     $('scItemRemove').addEventListener('click', function () { if (F.sub) closeItem(false); });
     $('scStrList').addEventListener('click', function (e) {
@@ -1662,6 +1796,7 @@
     if (mainEl) mainEl.insertBefore($('scPhaseTabs'), mainEl.firstChild);
     deskSplit();
     setupDrone();
+    setupDronePhotos();
     loadCfg().then(function () { if (SPLIT) { initMap(); drawSegLines(); } });
     window.addEventListener('online', function () { if (SPLIT) setTimeout(function () { initMap(); drawSegLines(); }, 1500); });
     go(0);
