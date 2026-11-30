@@ -349,7 +349,8 @@
       var on = s.segment_id === F.segment;
       var far = s._d != null && F.lat != null ? (s._d < 950 ? Math.round(s._d / 10) * 10 + ' m away' : (s._d / 1000).toFixed(1) + ' km away') : '';
       var sub = ep ? [epSegSub(s.segment_id), far].filter(Boolean).join(' · ') : [s.label || '', far].filter(Boolean).join(' · ');
-      return '<button type="button" class="tile seg' + (on ? ' sel' : '') + (ep && ready[s.segment_id] ? ' epready' : '') + '" data-id="' + A.esc(s.segment_id) + '"><span>' + A.esc(s.name || s.segment_id) +
+      return '<button type="button" class="tile seg' + (on ? ' sel' : '') + (ep && ready[s.segment_id] ? ' epready' : '') + '" data-id="' + A.esc(s.segment_id) + '"><span>' +
+        (ep && ready[s.segment_id] ? '<em class="eptag">Ready for endpoint review</em>' : '') + A.esc(s.name || s.segment_id) +
         '<small>' + A.esc(sub) + '</small></span>' + (on ? '<span class="ck">✓</span>' : '') + '</button>';
     }).join('') || (all.length ? '<div class="hint">No segment matches. Keep typing, or use what you typed.</div>'
                    : ep && mode === 'ready' ? '<div class="hint">Nothing is ready for review yet: no segment is marked treated. Pick Surveyed or All above to review anyway.</div>'

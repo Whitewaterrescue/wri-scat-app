@@ -386,3 +386,4 @@ input.bad { border-color: #f0a500; }
 .epkey { display: inline-block; width: 18px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 2px; }
 .epkey.ready { background: #ba68c8; height: 6px; } .epkey.surveyed { background: #ffd54f; } .epkey.other { background: #6b6f70; }
 .tile.seg.epready { border-color: #ba68c8; }
+.eptag { display: block; font-style: normal; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #d9a3e3; margin-bottom: 2px; }
