@@ -730,6 +730,14 @@
   }
   function gps(btnId, onFix) {
     var b = $(btnId);
+    if (CONFIG.QA_GPS) {   // QA fake GPS (config.js): answer like a phone would, after a short fix
+      A.busy(b, true, 'Getting location…');
+      setTimeout(function () {
+        A.busy(b, false); b.classList.add('ok'); b.textContent = '📍 Location captured ✓ (tap to refresh)';
+        onFix(CONFIG.QA_GPS.lat, CONFIG.QA_GPS.lon, 8);
+      }, 1200);
+      return;
+    }
     if (!navigator.geolocation) { A.toast('This phone has no GPS access. Type the coordinates.'); return; }
     A.busy(b, true, 'Getting location…');
     navigator.geolocation.getCurrentPosition(function (p) {

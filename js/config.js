@@ -12,8 +12,21 @@ var QA_API = (function () {
     return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(u) ? u : '';
   } catch (e) { return ''; }
 })();
+/* QA fake GPS (2026-11-30): blind testers can't see Chrome's location-permission bubble, so "Use My Location"
+ * timed out and pushed them onto the map. In QA mode only, &gps=<lat>,<lon> makes every location button answer
+ * with that point (what the phone's GPS would say at the persona's scene). Ignored without a valid &api=. */
+var QA_GPS = (function () {
+  try {
+    if (!QA_API) return null;
+    var m = /[?&]gps=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/.exec(location.search);
+    if (!m) return null;
+    var la = parseFloat(m[1]), lo = parseFloat(m[2]);
+    return Math.abs(la) <= 90 && Math.abs(lo) <= 180 ? { lat: la, lon: lo } : null;
+  } catch (e) { return null; }
+})();
 var CONFIG = {
   QA: !!QA_API,
+  QA_GPS: QA_GPS,
   // The SCAT API = WRI SCAT Shoreline Apps Script (Whitewaterrescue/wri-scat-shoreline gas/ScatApi.gs):
   // lists, OUR segments, STR tables; scat_submit / scat_photo / scat_packet / scat_thumb, writing the
   // SCAT_Shoreline AGOL layers (Recon-style: incident Gateway PIN, idempotent, photos = attachments). A phone can override it for testing with
