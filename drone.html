@@ -33,6 +33,7 @@
   #grip::after { content: ''; position: absolute; left: 2px; right: 2px; top: 50%; height: 44px; margin-top: -22px; border-radius: 2px;
     background: repeating-linear-gradient(to bottom, var(--muted) 0 2px, transparent 2px 6px); opacity: .6; }
   #grip:hover, body.drag #grip { background: #3a3c3c; }
+  #grip:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; background: #3a3c3c; }
   body.drag iframe { pointer-events: none; }   /* the frames would swallow the drag */
   #msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center;
     color: var(--muted); font-size: 15px; line-height: 1.5; }
@@ -47,7 +48,8 @@
 <body>
 <div id="wrap">
   <div class="pane" id="drone"><div id="msg">Loading the drone live stream…</div></div>
-  <div id="grip" role="separator" aria-orientation="vertical" title="Drag to resize"></div>
+  <div id="grip" role="separator" aria-orientation="vertical" aria-label="Resize video and survey" aria-valuemin="30" aria-valuemax="75"
+       tabindex="0" title="Drag to resize (or arrow keys); double-click to reset"></div>
   <div class="pane" id="scat"></div>
 </div>
 <script>
@@ -106,8 +108,25 @@
 
   // ---- divider: drag to resize, remembered per browser ----
   var wrap = document.getElementById('wrap'), grip = document.getElementById('grip');
-  function setLeft(pct) { pct = Math.max(30, Math.min(75, pct)); wrap.style.setProperty('--left', pct + '%'); return pct; }
+  var DEFAULT_LEFT = 58, cur = DEFAULT_LEFT;
+  function setLeft(pct) {
+    pct = Math.max(30, Math.min(75, pct)); cur = pct;
+    wrap.style.setProperty('--left', pct + '%'); grip.setAttribute('aria-valuenow', String(Math.round(pct)));
+    return pct;
+  }
+  function saveLeft() { try { localStorage.setItem(SPLIT_KEY, String(Math.round(cur))); } catch (x) {} }
+  setLeft(DEFAULT_LEFT);
   try { var saved = Number(localStorage.getItem(SPLIT_KEY)); if (saved) setLeft(saved); } catch (e) {}
+  // keyboard (UI review 2026-11-30): arrows move it 2 % (Shift = 10 %), Home = back to the default split
+  grip.addEventListener('keydown', function (e) {
+    var step = e.shiftKey ? 10 : 2;
+    if (e.key === 'ArrowLeft') setLeft(cur - step);
+    else if (e.key === 'ArrowRight') setLeft(cur + step);
+    else if (e.key === 'Home') setLeft(DEFAULT_LEFT);
+    else return;
+    e.preventDefault(); saveLeft();
+  });
+  grip.addEventListener('dblclick', function () { setLeft(DEFAULT_LEFT); saveLeft(); });
   grip.addEventListener('pointerdown', function (e) {
     e.preventDefault(); grip.setPointerCapture(e.pointerId); document.body.classList.add('drag');
     var last = null;

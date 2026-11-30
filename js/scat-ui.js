@@ -743,6 +743,29 @@
     $('scZGps').classList.toggle('ok', d.start_lat != null);
     $('scZEndBox').classList.toggle('hidden', isPit);
     $('scZEndCoords').textContent = d.end_lat != null ? d.end_lat.toFixed(6) + ', ' + d.end_lon.toFixed(6) : 'Not marked (uses the start)';
+    // typed coordinates box: label + end row follow zone / pit; fields show the current points unless being typed in
+    $('scZStartLbl').textContent = isPit ? 'Pit location (latitude, longitude)' : 'Start (latitude, longitude)';
+    $('scZEndTxtRow').classList.toggle('hidden', isPit);
+    var fmt = function (la, lo) { return la != null ? la.toFixed(6) + ', ' + lo.toFixed(6) : ''; };
+    if (document.activeElement !== $('scZStartTxt')) $('scZStartTxt').value = fmt(d.start_lat, d.start_lon);
+    if (document.activeElement !== $('scZEndTxt')) $('scZEndTxt').value = fmt(d.end_lat, d.end_lon);
+  }
+  /** "46.87412, -113.99360" -> [lat, lon], or null. Also takes a space or semicolon between them. */
+  function parseLatLon(t) {
+    var m = /^\s*(-?\d+(?:\.\d+)?)\s*[,; ]\s*(-?\d+(?:\.\d+)?)\s*$/.exec(String(t || ''));
+    if (!m) return null;
+    var la = Number(m[1]), lo = Number(m[2]);
+    return Math.abs(la) <= 90 && Math.abs(lo) <= 180 ? [la, lo] : null;
+  }
+  function typedZone(which) {
+    var el = $(which === 'end' ? 'scZEndTxt' : 'scZStartTxt'), v = el.value.trim(), d = data(), p = parseLatLon(v);
+    el.classList.toggle('bad', !!v && !p);
+    $('scZTypeHint').textContent = v && !p ? 'Not read yet: type latitude, longitude in decimal degrees (e.g. 46.87412, -113.99360).'
+                                           : 'Decimal degrees, latitude first. West longitudes are negative.';
+    if (which === 'end') { if (p) { d.end_lat = p[0]; d.end_lon = p[1]; } else if (!v) { d.end_lat = null; d.end_lon = null; } }
+    else if (p) { d.start_lat = p[0]; d.start_lon = p[1]; d.start_acc = null; }
+    else return;
+    renderZoneGps();
   }
 
   // ---------- extent / team ----------
@@ -1729,6 +1752,9 @@
     $('scItemsList').addEventListener('click', function (e) { var b = e.target.closest('button[data-i]'); if (b) openItem(cur().items, Number(b.dataset.i)); });
     $('scZGps').addEventListener('click', function () { locate('scZGps', function (la, lo, acc) { var d = data(); d.start_lat = la; d.start_lon = lo; d.start_acc = acc == null ? null : Math.round(acc); renderZoneGps(); }); });
     $('scZEndGps').addEventListener('click', function () { locate('scZEndGps', function (la, lo) { var d = data(); d.end_lat = la; d.end_lon = lo; renderZoneGps(); }); });
+    $('scZTypeLoc').addEventListener('click', function () { var b = $('scZLocBox'); b.classList.toggle('hidden'); if (!b.classList.contains('hidden')) $('scZStartTxt').focus(); });
+    $('scZStartTxt').addEventListener('input', function () { typedZone('start'); });
+    $('scZEndTxt').addEventListener('input', function () { typedZone('end'); });
     $('scItemNotes').addEventListener('input', function () { data().notes = this.value; });
     $('scItemRemove').addEventListener('click', function () { if (F.sub) closeItem(false); });
     $('scStrList').addEventListener('click', function (e) {

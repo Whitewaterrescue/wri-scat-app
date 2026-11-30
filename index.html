@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
   <!-- ?v= stamps = APP_VERSION in sw.js; bump both together -->
-  <link rel="stylesheet" href="css/app.css?v=2026-11-30-7">
+  <link rel="stylesheet" href="css/app.css?v=2026-11-30-8">
 </head>
 <body>
   <header class="header">
@@ -158,6 +158,15 @@
       <div id="scZEndBox">
         <button class="btn btn-ghost btn-big" id="scZEndGps" type="button" style="margin-top:12px">📍 Mark the downstream end (optional)</button>
         <div class="coords" id="scZEndCoords">Not marked (uses the start)</div>
+      </div>
+      <!-- UI review 2026-11-30: a known location can be typed (no GPS, no drone, keyboard only) -->
+      <button class="link stypelink" id="scZTypeLoc" type="button">Type coordinates instead</button>
+      <div class="hidden" id="scZLocBox">
+        <div class="field"><label for="scZStartTxt" id="scZStartLbl">Start (latitude, longitude)</label>
+          <input id="scZStartTxt" inputmode="decimal" autocomplete="off" placeholder="46.87412, -113.99360"></div>
+        <div class="field" id="scZEndTxtRow"><label for="scZEndTxt">Downstream end (optional)</label>
+          <input id="scZEndTxt" inputmode="decimal" autocomplete="off" placeholder="46.87100, -113.98800"></div>
+        <div class="hint" id="scZTypeHint">Decimal degrees, latitude first. West longitudes are negative.</div>
       </div>
     </section>
 
@@ -309,12 +318,12 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="js/config.js?v=2026-11-30-7"></script>
-  <script src="js/store.js?v=2026-11-30-7"></script>
-  <script src="js/api.js?v=2026-11-30-7"></script>
-  <script src="js/outbox.js?v=2026-11-30-7"></script>
-  <script src="js/forms.js?v=2026-11-30-7"></script>
-  <script src="js/shell.js?v=2026-11-30-7"></script>
+  <script src="js/config.js?v=2026-11-30-8"></script>
+  <script src="js/store.js?v=2026-11-30-8"></script>
+  <script src="js/api.js?v=2026-11-30-8"></script>
+  <script src="js/outbox.js?v=2026-11-30-8"></script>
+  <script src="js/forms.js?v=2026-11-30-8"></script>
+  <script src="js/shell.js?v=2026-11-30-8"></script>
   <!-- Reference photos (NOAA job aid): one sheet shared by every tile screen; see ref/README.md -->
   <div class="refsheet hidden" id="scRefSheet">
     <div class="refpanel">
@@ -332,10 +341,10 @@
       <div class="dphfoot"><button class="btn btn-next" type="button" id="scDphAdd" disabled>Add selected</button></div>
     </div>
   </div>
-  <script src="js/scat-ref.js?v=2026-11-30-7"></script>
-  <script src="js/scat-packet.js?v=2026-11-30-7"></script>
-  <script src="js/overlays.js?v=2026-11-30-7"></script>
-  <script src="js/scat-ui.js?v=2026-11-30-7"></script>
+  <script src="js/scat-ref.js?v=2026-11-30-8"></script>
+  <script src="js/scat-packet.js?v=2026-11-30-8"></script>
+  <script src="js/overlays.js?v=2026-11-30-8"></script>
+  <script src="js/scat-ui.js?v=2026-11-30-8"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });

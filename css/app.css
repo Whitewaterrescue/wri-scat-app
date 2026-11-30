@@ -373,3 +373,6 @@ body.bare .header { display: none; }
 .baretools { display: none; }
 body.bare .baretools { display: flex; justify-content: flex-end; gap: 8px; margin: -6px 0 10px; }
 body.bare .baretools .hdr-btn { padding: 6px 14px; font-size: 13px; }
+
+/* typed zone / pit coordinates that can't be read yet (UI review 2026-11-30) */
+input.bad { border-color: #f0a500; }
