@@ -25,8 +25,9 @@
 
   function load(cb) {
     window.require(['esri/layers/FeatureLayer', 'esri/layers/GroupLayer', 'esri/renderers/support/jsonUtils',
-      'esri/widgets/LayerList', 'esri/widgets/Expand'], function (FeatureLayer, GroupLayer, rendererJson, LayerList, Expand) {
-      cb({ FeatureLayer: FeatureLayer, GroupLayer: GroupLayer, rendererJson: rendererJson, LayerList: LayerList, Expand: Expand });
+      'esri/widgets/LayerList', 'esri/widgets/Expand', 'esri/layers/support/LabelClass'],
+    function (FeatureLayer, GroupLayer, rendererJson, LayerList, Expand, LabelClass) {
+      cb({ FeatureLayer: FeatureLayer, GroupLayer: GroupLayer, rendererJson: rendererJson, LayerList: LayerList, Expand: Expand, LabelClass: LabelClass });
     });
   }
 
@@ -53,7 +54,11 @@
     }) }] };
   }
 
-  /** One client-side FeatureLayer from a server overlay row (or an NWS/derived row in the same shape). */
+  function labelsOf(M, di) {
+    return ((di && di.labelingInfo) || []).map(function (l) { try { return M.LabelClass.fromJSON(l); } catch (e) { return null; } }).filter(Boolean);
+  }
+  /** One client-side FeatureLayer from a server overlay row (or an NWS/derived row in the same shape).
+   *  drawingInfo = the source web map's renderer + labels (server-merged, gas/Overlays.gs). */
   function buildLayer(M, row, visible) {
     var type = geomType(row.geometryType);
     var fields = [{ name: '__oid', type: 'oid' }].concat((row.fields || []).map(function (f) {
@@ -73,9 +78,11 @@
       return { geometry: toGeom(type, f.g), attributes: a };
     });
     var title = row.title + (row.error ? ' (unavailable)' : !src.length ? ' (none)' : ' (' + src.length + ')');
+    var labels = labelsOf(M, row.drawingInfo);
     return new M.FeatureLayer({
       title: title, objectIdField: '__oid', geometryType: type, spatialReference: { wkid: 4326 },
       fields: fields, source: src, renderer: renderer, visible: visible,
+      labelingInfo: labels, labelsVisible: labels.length > 0,
       popupTemplate: popupFor(row.title, fields.slice(1)), popupEnabled: true
     });
   }
@@ -161,6 +168,14 @@
       (go ? Promise.resolve().then(opts.fetch) : Promise.resolve(null)).then(function (d) {
         if (!d) return;
         (d.layers || []).forEach(function (row) { put(row.group || 'Incident', row, true); });
+        // METAR stations load straight from Esri; only their look comes from the source web map
+        var ms = d.styles && d.styles.metar, sig = JSON.stringify(ms || null);
+        if (h.metar && ms && h._metarSig !== sig) {
+          h._metarSig = sig;
+          if (ms.renderer) { try { h.metar.renderer = M.rendererJson.fromJSON(ms.renderer); } catch (e) {} }
+          var ml = labelsOf(M, ms);
+          h.metar.labelingInfo = ml; h.metar.labelsVisible = ml.length > 0;
+        }
       }).catch(function (e) { if (window.console) console.warn('overlays:', e && e.message || e); })
         .then(function () { timer = setTimeout(pullServer, opts.pollMs || 60000); });
     }
