@@ -10,7 +10,7 @@
  *
  * APP_VERSION must equal the ?v= stamps in index.html; bump both together.
  */
-var APP_VERSION = '2026-11-24-1';
+var APP_VERSION = '2026-11-30-1';
 var CACHE = 'wri-scat-' + APP_VERSION;
 var LIB_CACHE = 'wri-scat-lib-leaflet-1.9.4';
 var REF_VERSION = '2026-10-30-a';                 // the reference-photo pack (ref/index.json "version"); bump when the pack changes
@@ -26,7 +26,7 @@ var SHELL = [
   './css/app.css?v=' + APP_VERSION,
   './js/config.js?v=' + APP_VERSION, './js/store.js?v=' + APP_VERSION, './js/api.js?v=' + APP_VERSION,
   './js/outbox.js?v=' + APP_VERSION, './js/forms.js?v=' + APP_VERSION, './js/shell.js?v=' + APP_VERSION,
-  './js/scat-ref.js?v=' + APP_VERSION, './js/scat-packet.js?v=' + APP_VERSION, './js/scat-ui.js?v=' + APP_VERSION
+  './js/scat-ref.js?v=' + APP_VERSION, './js/scat-packet.js?v=' + APP_VERSION, './js/overlays.js?v=' + APP_VERSION, './js/scat-ui.js?v=' + APP_VERSION
 ];
 var LIBS = [];   // ArcGIS JS (js.arcgis.com) is not precached: the map needs signal anyway
 

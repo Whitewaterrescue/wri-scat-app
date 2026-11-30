@@ -554,7 +554,7 @@
           // end-of-survey steps take a clicked point (no GPS at a desk); other steps ignore taps
           var sec = F && F.phase ? cur().section : '';
           if (sec === 'zonegps' || (sec === 'extent' && !F.sub)) { mapPoint(sec, e.mapPoint.latitude, e.mapPoint.longitude); return; }
-          if (!(F && F.phase && !F.sub && sec === 'where')) return;
+          if (!(F && F.phase && !F.sub && sec === 'where')) { if (ovl) ovl.popupAt(e); return; }
           view.hitTest(e, segLyr ? { include: [segLyr] } : undefined).then(function (r) {
             var hit = (r.results || []).filter(function (x) { return x.graphic && x.graphic.layer === segLyr; })[0];
             if (hit) { var id = hit.graphic.attributes.segment_id; if (F.segment !== id) pickSegment(id); return; }
@@ -565,8 +565,24 @@
         placeMarker();
         drawSegLines();
         if (DRONE) { view.on('drag', function () { setFollow(false); }); drawDrones(); }
+        attachOverlays();
       } catch (err) { view = null; map = null; }
     });
+  }
+  // ---------- Map layers: weather / safety / crew radios (Caleb 2026-11-30; js/overlays.js) ----------
+  // Safety + radios come from the SCAT API (scat_overlays: PIN-checked, this incident only, allowlisted
+  // fields); weather loads straight from NWS / Esri. Popups open on taps that aren't picking a point.
+  var ovl = null;
+  function attachOverlays() {
+    if (ovl || !window.ScatOverlays || !view) return;
+    ovl = window.ScatOverlays.attach(view, { pollMs: 60000, fetch: function () {
+      if (!S.incident || !CONFIG.SCAT_API || !navigator.onLine) return null;
+      return Promise.all([Outbox.scopedPinFor(SCOPE), Store.deviceId()]).then(function (a) {
+        if (!a[0]) return null;
+        return Api.post('scat_overlays', { pin: a[0], device: a[1], incident_id: S.incident.incident_id }, 20000, CONFIG.SCAT_API);
+      });
+    } });
+    window.addEventListener('incident:changed', function () { if (ovl) ovl.refresh(); });
   }
   /** Centerline + mile markers, styled with their layers' own drawingInfo (as in the web map). */
   function addContextLayers() {
