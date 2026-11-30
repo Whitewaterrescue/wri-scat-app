@@ -1264,6 +1264,37 @@
       }).catch(function (e) { A.toast(e.message); });
     }, Promise.resolve()).then(function () { F._photoTag = ''; });
   }
+  // QA mode (CONFIG.QA): every camera button (main, zone, criterion) makes a labelled fake photo instead of
+  // opening a file picker, so test agents never need files. Same path as a real photo after that.
+  var qaN = 0;
+  function qaPhoto() {
+    if (!F) return;
+    if (F.photos.length >= CONFIG.MAX_PHOTOS) { A.toast('Up to ' + CONFIG.MAX_PHOTOS + ' photos per record.'); F._photoTag = ''; return; }
+    var c = document.createElement('canvas'); c.width = 1600; c.height = 1200;
+    var x = c.getContext('2d'), hue = (qaN++ * 67) % 360;
+    var gr = x.createLinearGradient(0, 0, 1600, 1200);
+    gr.addColorStop(0, 'hsl(' + hue + ',45%,35%)'); gr.addColorStop(1, 'hsl(' + ((hue + 60) % 360) + ',45%,20%)');
+    x.fillStyle = gr; x.fillRect(0, 0, 1600, 1200);
+    x.fillStyle = '#fff'; x.font = 'bold 110px sans-serif'; x.fillText('QA TEST PHOTO #' + qaN, 80, 220);
+    x.font = '56px sans-serif';
+    var tag = F._photoTag || '';
+    [(F.phase || '') + (tag ? ' · ' + tag : ''), 'segment: ' + (F.segment || '(none)'), new Date().toLocaleString(),
+     F.lat != null ? F.lat.toFixed(5) + ', ' + F.lon.toFixed(5) : 'no location'].forEach(function (t, i) { x.fillText(t, 80, 400 + i * 90); });
+    c.toBlob(function (blob) {
+      if (!blob) { A.toast('Could not make the test photo'); return; }
+      var meta = JSON.stringify({ t: Date.now(), lat: F.lat, lon: F.lon, segment: F.segment, phase: F.phase, tag: tag, src: 'qa' });
+      F.photos.push({ blob: blob, name: 'qa-test-' + qaN + '.jpg', url: URL.createObjectURL(blob), meta: meta, tag: tag });
+      F._photoTag = '';
+      renderPhotos(); if (tag) render();
+      A.toast('Test photo #' + qaN + ' added.');
+    }, 'image/jpeg', 0.8);
+  }
+  function setupQaPhotos() {
+    if (!CONFIG.QA) return;
+    $('scCamInput').click = qaPhoto;   // the camera buttons all call this input's click()
+    $('scCam').textContent = '🧪 Add test photo (QA)';
+    $('scCam').classList.remove('hidden');
+  }
   function renderPhotos() {
     $('scPhotoCount').textContent = F.photos.length ? F.photos.length + ' of ' + CONFIG.MAX_PHOTOS + ' photos' : 'No photos yet';
     $('scPhotoGrid').innerHTML = F.photos.map(function (p, i) {
@@ -1869,6 +1900,7 @@
     deskSplit();
     setupDrone();
     setupDronePhotos();
+    setupQaPhotos();
     loadCfg().then(function () { if (SPLIT) { initMap(); drawSegLines(); } });
     window.addEventListener('online', function () { if (SPLIT) setTimeout(function () { initMap(); drawSegLines(); }, 1500); });
     go(0);

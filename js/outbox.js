@@ -47,6 +47,8 @@
       record.status = 'queued';
       record.attempts = 0; record.next_try = 0;
       record.photo_count = photos.length;
+      // the API this record belongs to (QA mode or not), so it always drains to the same place
+      if (record.kind && record.kind !== 'recon' && g.FORM_KINDS && g.FORM_KINDS[record.kind] && !record.api) record.api = CONFIG.SCAT_API;
       var puts = photos.map(function (p, i) {
         return Store.put('photos', { key: record.recon_id + '/' + i, recon_id: record.recon_id, idx: i, name: p.name || '',
                                      blob: p.blob, size: p.blob.size, status: 'queued', meta: p.meta || '' });
@@ -243,7 +245,7 @@
   function sendSimple(r, pin, device, kind) {
     return Api.post(kind.action || 'submit', Object.assign({}, r.fields, {
       pin: pin, device: device, id: r.recon_id, incident_id: r.incident && r.incident.incident_id, queued_at: r.created_at
-    }), kind.timeout || 45000, kind.url()).then(function (d) {
+    }), kind.timeout || 45000, kind.url(r)).then(function (d) {
       r.result = d || {}; r.status = 'sent'; r.sent_at = Date.now(); r.last_error = ''; r.photos_failed = 0;
       return Store.put('records', r);
     });
@@ -290,7 +292,7 @@
   function sendKindWithPhotos(r, pin, device, kind) {
     var first = r.submitted ? Promise.resolve() : Api.post(kind.action, Object.assign({}, r.fields, {
       pin: pin, device: device, id: r.recon_id, incident_id: recInc(r), queued_at: r.created_at, photo_count: r.photo_count
-    }), kind.timeout || 45000, kind.url()).then(function (d) {
+    }), kind.timeout || 45000, kind.url(r)).then(function (d) {
       r.result = d || {}; r.submitted = true; r.last_error = '';
       return Store.put('records', r).then(emit);
     });
@@ -300,7 +302,7 @@
           if (ph.status !== 'queued' || !ph.blob) return;
           return blobToBase64(ph.blob).then(function (b64) {
             return Api.post(kind.photo_action, { pin: pin, device: device, incident_id: recInc(r), id: r.recon_id, idx: ph.idx, name: ph.name, base64: b64, meta: ph.meta || '' },
-                            uploadTimeout(ph.size || b64.length), kind.url());
+                            uploadTimeout(ph.size || b64.length), kind.url(r));
           }).then(function () {
             ph.status = 'sent'; ph.blob = null; ph.last_error = '';
             return Store.put('photos', ph).then(emit);
@@ -323,7 +325,7 @@
     var kind = r.kind && r.kind !== 'recon' && g.FORM_KINDS && g.FORM_KINDS[r.kind];
     if (r.kind && r.kind !== 'recon') {
       if (!kind) return Promise.reject(Object.assign(new Error('This app version can’t send ' + r.kind + ' records — reload'), { permanent: true, code: 'bad_request' }));
-      if (!kind.url()) return Promise.resolve();   // the kind's API is switched off here (e.g. SCAT dark on main, or the service worker): leave it queued, no attempt
+      if (!kind.url(r)) return Promise.resolve();   // the kind's API is switched off here (e.g. SCAT dark on main, or the service worker): leave it queued, no attempt
       return kind.photo_action ? sendKindWithPhotos(r, pin, device, kind) : sendSimple(r, pin, device, kind);
     }
     var first = r.oid ? Promise.resolve() : Api.post('submit', Object.assign({}, r.fields, {

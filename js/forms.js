@@ -6,5 +6,5 @@
  * Gateway PIN, which the WRI SCAT API checks per incident (Caleb 2026-11-17).
  */
 self.FORM_KINDS = {
-  'scat': { label: 'SCAT', action: 'scat_submit', photo_action: 'scat_photo', pin_scope: 'scat', url: function () { return CONFIG.SCAT_API; } }
+  'scat': { label: 'SCAT', action: 'scat_submit', photo_action: 'scat_photo', pin_scope: 'scat', url: function (r) { return (r && r.api) || (CONFIG.QA ? '' : CONFIG.SCAT_API); } }
 };

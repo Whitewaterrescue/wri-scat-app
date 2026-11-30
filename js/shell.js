@@ -175,6 +175,14 @@
   // page, whose own header already shows the incident and whose tabs switch Field Survey <-> Drone Survey. This
   // header goes; Saved moves to a slim row at the top of the questions panel.
   var BARE = EMBED && /[?&]bare=1(&|$)/.test(location.search);
+  function setupQa() {
+    if (!CONFIG.QA) return;
+    var b = document.createElement('div');
+    b.className = 'qabanner'; b.id = 'qaBanner';
+    b.innerHTML = '<b>QA / TEST</b> records go to the QA backend (TEST service)';
+    document.body.insertBefore(b, document.body.firstChild);
+    document.body.classList.add('qa');
+  }
   function setupEmbed() {
     if (!EMBED) return;
     document.body.classList.add('embed');
@@ -192,6 +200,7 @@
 
   // ---------- boot ----------
   function boot() {
+    setupQa();
     setupEmbed();
     takeHandoffPin();
     window.addEventListener('hashchange', takeHandoffPin);

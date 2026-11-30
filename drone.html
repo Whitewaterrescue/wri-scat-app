@@ -90,7 +90,10 @@
   sFrame.setAttribute('allow', 'geolocation; camera; clipboard-write');
   // bare=1: inside the SCAT Shoreline page as a manager -- no second header (its tabs switch back to Field Survey)
   var bare = framed && q.get('bare') === '1';
-  sFrame.src = 'index.html?incident=' + encodeURIComponent(incident) + '&embed=1&drone=1&role=' + role + (bare ? '&bare=1' : '') + (pin ? '#pin=' + encodeURIComponent(pin) : '');
+  // QA mode: pass the QA backend on (same check as js/config.js); the app shows the QA banner
+  var qaApi = (function () { var u = q.get('api') || ''; return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(u) ? u : ''; })();
+  sFrame.src = 'index.html?incident=' + encodeURIComponent(incident) + '&embed=1&drone=1&role=' + role + (bare ? '&bare=1' : '') +
+    (qaApi ? '&api=' + encodeURIComponent(qaApi) : '') + (pin ? '#pin=' + encodeURIComponent(pin) : '');
   document.getElementById('scat').appendChild(sFrame);
 
   window.addEventListener('message', function (e) {

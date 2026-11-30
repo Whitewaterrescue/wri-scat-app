@@ -387,3 +387,7 @@ input.bad { border-color: #f0a500; }
 .epkey.ready { background: #ba68c8; height: 6px; } .epkey.surveyed { background: #ffd54f; } .epkey.other { background: #6b6f70; }
 .tile.seg.epready { border-color: #ba68c8; }
 .eptag { display: block; font-style: normal; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #d9a3e3; margin-bottom: 2px; }
+
+/* QA mode (?api=<QA backend>): unmistakable on every screen */
+.qabanner { position: sticky; top: 0; z-index: 2000; background: #b00020; color: #fff; text-align: center; font-size: 14px; padding: 6px 12px; }
+.qabanner b { letter-spacing: .06em; margin-right: 6px; }
