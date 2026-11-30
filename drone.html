@@ -86,7 +86,9 @@
   var sFrame = document.createElement('iframe');
   sFrame.title = 'SCAT field app';
   sFrame.setAttribute('allow', 'geolocation; camera; clipboard-write');
-  sFrame.src = 'index.html?incident=' + encodeURIComponent(incident) + '&embed=1&drone=1&role=' + role + (pin ? '#pin=' + encodeURIComponent(pin) : '');
+  // bare=1: inside the SCAT Shoreline page as a manager -- no second header (its tabs switch back to Field Survey)
+  var bare = framed && q.get('bare') === '1';
+  sFrame.src = 'index.html?incident=' + encodeURIComponent(incident) + '&embed=1&drone=1&role=' + role + (bare ? '&bare=1' : '') + (pin ? '#pin=' + encodeURIComponent(pin) : '');
   document.getElementById('scat').appendChild(sFrame);
 
   window.addEventListener('message', function (e) {

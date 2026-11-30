@@ -358,3 +358,10 @@ body.split.drone .tiles, body.split.drone .tiles.one { grid-template-columns: 1f
 .dphfoot { padding: 10px 16px 14px; border-top: 1px solid var(--line); }
 .dphfoot .btn { width: 100%; }
 @media (min-width: 900px) { .refsheet.dph-center { align-items: center; } .refsheet.dph-center .refpanel { border-radius: 16px; } }
+
+/* ?bare=1 (Caleb 2026-11-30): inside the SCAT Shoreline page as a data manager -- that page's header is the only
+   one, so this one goes; Saved sits in a slim row at the top of the questions panel. */
+body.bare .header { display: none; }
+.baretools { display: none; }
+body.bare .baretools { display: flex; justify-content: flex-end; gap: 8px; margin: -6px 0 10px; }
+body.bare .baretools .hdr-btn { padding: 6px 14px; font-size: 13px; }

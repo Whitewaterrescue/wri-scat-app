@@ -171,9 +171,20 @@
   // locked (picker hidden, name in the header) and Switch asks the parent page for its entry card.
   var EMBED = /[?&]embed=1(&|$)/.test(location.search) && window.parent !== window;
   var ROLE = /[?&]role=manager(&|$)/.test(location.search) ? 'Data manager' : 'Field crew';
+  // ?bare=1 (Caleb 2026-11-30: "get rid of the page in page look"): a data manager inside the SCAT Shoreline
+  // page, whose own header already shows the incident and whose tabs switch Field Survey <-> Drone Survey. This
+  // header goes; Saved moves to a slim row at the top of the questions panel.
+  var BARE = EMBED && /[?&]bare=1(&|$)/.test(location.search);
   function setupEmbed() {
     if (!EMBED) return;
     document.body.classList.add('embed');
+    if (BARE) {
+      document.body.classList.add('bare');
+      var main = document.querySelector('main.view[data-view="scat"]'), row = document.createElement('div');
+      row.className = 'baretools'; row.id = 'bareTools';
+      row.appendChild($('savedBtn'));
+      if (main) main.insertBefore(row, main.firstChild);
+    }
     if (/[?&]incident=/.test(location.search)) document.body.classList.add('inclock');
     var b = $('switchBtn'); b.classList.remove('hidden');
     b.addEventListener('click', function () { try { window.parent.postMessage({ type: 'scat:switch' }, '*'); } catch (e) {} });
