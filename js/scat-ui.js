@@ -41,9 +41,9 @@
   // ---------- hallways ----------
   var RECON = [
     { key: 'where', section: 'where', required: true },
-    { key: 'oil', section: 'tiles', q: 'Is there oil on the bank?', list: 'oil_present', field: 'oil', single: true, tones: { yes: 'red', no: 'green', unsure: 'amber' } },
+    { key: 'oil', section: 'tiles', q: 'Is there oil on the bank?', list: 'oil_present', field: 'oil', single: true, required: true, tones: { yes: 'red', no: 'green', unsure: 'amber' } },
     { key: 'extent', section: 'tiles', q: 'How much of the bank has oil on it?', list: 'oil_extent', field: 'extent', single: true,
-      tones: { trace: 'green', sporadic: 'amber', patchy: 'amber', broken: 'orange', continuous: 'red' }, when: function (d) { return d.oil === 'yes' || d.oil === 'unsure'; } },
+      tones: { trace: 'green', sporadic: 'amber', patchy: 'amber', broken: 'orange', continuous: 'red' }, when: function (d) { return d.oil === 'yes'; } },   // QA 2026-11-30: 'not sure / could not get close' can't say how much
     { key: 'trend', section: 'tiles', q: 'Water level right now?', sub: 'Compared with an hour ago.', list: 'water_trend', field: 'trend', single: true, tones: { rising: 'amber', steady: 'blue', falling: 'blue' } },
     { key: 'access', section: 'tiles', q: 'Can a team get here?', list: 'access', field: 'access', single: true, tones: { foot: 'green', boat: 'blue', atv: 'blue', none: 'red' } },
     { key: 'hazards', section: 'tiles', q: 'Any hazards?', sub: 'Tap all that apply, then Next.', list: 'hazard', field: 'hazards', multi: true, selTone: 'amber', note: { field: 'hazardNote', label: 'Anything else a team should know (optional)' } },
@@ -340,7 +340,8 @@
     var hits = q ? all.filter(function (s) { return (s.segment_id + ' ' + (s.name || '') + ' ' + (s.label || '')).toLowerCase().indexOf(q) >= 0; }) : all.slice();
     // nearest first when the phone has a fix and the segments carry a point (Caleb's layer, or lat/lon in the tab)
     if (F.lat != null) {
-      hits.forEach(function (s) { s._d = s.lat != null ? distM(F.lat, F.lon, s.lat, s.lon) : null; });
+      // distance to the LINE, same as the 'Closest segment' card (QA 2026-11-30: the midpoint put a segment you stand on 250 m away)
+      hits.forEach(function (s) { s._d = s.path && s.path.length ? distToPathM(F.lat, F.lon, s.path) : s.lat != null ? distM(F.lat, F.lon, s.lat, s.lon) : null; });
       hits.sort(function (a, b) { return (a._d == null) - (b._d == null) || (a._d || 0) - (b._d || 0); });
     }
     if (ep) hits.sort(function (a, b) { return (ready[a.segment_id] ? 0 : 1) - (ready[b.segment_id] ? 0 : 1); });   // stable: ready first
