@@ -328,13 +328,14 @@
     var q = $('scSegSearch').value.trim().toLowerCase();
     var inc = S.incident && S.incident.incident_id;
     var all = segments().filter(function (s) { return !s.incident_id || !inc || String(s.incident_id) === String(inc); });
-    var ep = F.phase === 'endpoint' && window.ScatPacket;
-    if (ep && !F._allSegs) {   // only segments with a survey or an STR on this phone; packet-only ids (typed in a survey) are included
-      var ids = ScatPacket.reviewableIds(), have = {};
+    var ep = F.phase === 'endpoint' && window.ScatPacket, mode = ep ? epFilter() : '', ready = ep ? epReadySet() : {};
+    if (ep && mode !== 'all') {   // ready = Ops finished treating (status 'treated'); surveyed = a survey or an STR on this phone
+      var ids = mode === 'ready' ? Object.keys(ready) : ScatPacket.reviewableIds(), have = {};
       all.forEach(function (s) { have[s.segment_id] = 1; });
       all = all.filter(function (s) { return ids.indexOf(s.segment_id) >= 0; })
         .concat(ids.filter(function (id) { return !have[id]; }).map(function (id) { return { segment_id: id, label: '', lat: null, lon: null }; }));
     }
+    if (ep) renderEpFilter();
     if (ep && F.lat == null) all.sort(function (a, b) { return a.segment_id.localeCompare(b.segment_id); });   // no fix yet: by id
     var hits = q ? all.filter(function (s) { return (s.segment_id + ' ' + (s.name || '') + ' ' + (s.label || '')).toLowerCase().indexOf(q) >= 0; }) : all.slice();
     // nearest first when the phone has a fix and the segments carry a point (Caleb's layer, or lat/lon in the tab)
@@ -342,17 +343,20 @@
       hits.forEach(function (s) { s._d = s.lat != null ? distM(F.lat, F.lon, s.lat, s.lon) : null; });
       hits.sort(function (a, b) { return (a._d == null) - (b._d == null) || (a._d || 0) - (b._d || 0); });
     }
-    hits = hits.slice(0, 8);
+    if (ep) hits.sort(function (a, b) { return (ready[a.segment_id] ? 0 : 1) - (ready[b.segment_id] ? 0 : 1); });   // stable: ready first
+    hits = hits.slice(0, ep ? 30 : 8);
     $('scSegList').innerHTML = hits.map(function (s) {
       var on = s.segment_id === F.segment;
       var far = s._d != null && F.lat != null ? (s._d < 950 ? Math.round(s._d / 10) * 10 + ' m away' : (s._d / 1000).toFixed(1) + ' km away') : '';
       var sub = ep ? [epSegSub(s.segment_id), far].filter(Boolean).join(' · ') : [s.label || '', far].filter(Boolean).join(' · ');
-      return '<button type="button" class="tile seg' + (on ? ' sel' : '') + '" data-id="' + A.esc(s.segment_id) + '"><span>' + A.esc(s.name || s.segment_id) +
+      return '<button type="button" class="tile seg' + (on ? ' sel' : '') + (ep && ready[s.segment_id] ? ' epready' : '') + '" data-id="' + A.esc(s.segment_id) + '"><span>' + A.esc(s.name || s.segment_id) +
         '<small>' + A.esc(sub) + '</small></span>' + (on ? '<span class="ck">✓</span>' : '') + '</button>';
     }).join('') || (all.length ? '<div class="hint">No segment matches. Keep typing, or use what you typed.</div>'
+                   : ep && mode === 'ready' ? '<div class="hint">Nothing is ready for review yet: no segment is marked treated. Pick Surveyed or All above to review anyway.</div>'
                    : ep && !F._allSegs ? '<div class="hint">No surveyed segments on this phone yet. Pull the packet above, or show all segments.</div>'
                                 : '<div class="hint">No segment list yet: open this tab once with signal, or type the segment ID.</div>');
-    $('scSegAll').classList.toggle('hidden', !ep);
+    $('scSegAll').classList.add('hidden');   // the Endpoint filter chips replace it
+    drawSegLines();   // the map colours follow the endpoint filter
     $('scSegAll').textContent = F._allSegs ? 'Show only surveyed segments' : 'Show all segments';
     $('scSegTyped').classList.toggle('hidden', !q || hits.some(function (s) { return s.segment_id.toLowerCase() === q; }));
     $('scSegPicked').classList.toggle('hidden', !F.segment || hits.some(function (s) { return s.segment_id === F.segment; }));
@@ -369,6 +373,33 @@
     if (rv) parts.push('last review: ' + label('endpoint_decision', (rv.fields || {}).decision).toLowerCase() + ' ' + fmtDate(rv.captured_at));
     return parts.join(' · ') || 'no survey on this phone';
   }
+  // ---------- Endpoint Review: what's ready (Caleb 2026-11-30) ----------
+  // Ready = the segment's status is 'treated' (Ops finished the work: OpsSync writes it when the work assignment
+  // completes). The filter starts on Ready when anything is, else on Surveyed; the map colours the same three groups.
+  function epReadySet() {
+    var out = {};
+    if (!window.ScatPacket) return out;
+    ScatPacket.reviewableIds().concat(segments().map(function (s) { return s.segment_id; })).forEach(function (id) {
+      var st = ScatPacket.status(id);
+      if (st && st.segment_status === 'treated') out[id] = 1;
+    });
+    return out;
+  }
+  function epFilter() {
+    if (!F._epFilter) F._epFilter = Object.keys(epReadySet()).length ? 'ready' : 'surveyed';
+    F._allSegs = F._epFilter === 'all';
+    return F._epFilter;
+  }
+  function renderEpFilter() {
+    var el = $('scEpFilter'), mode = epFilter(), inc = S.incident && S.incident.incident_id;
+    var mine = segments().filter(function (s) { return !s.incident_id || !inc || String(s.incident_id) === String(inc); });
+    var n = { ready: Object.keys(epReadySet()).length, surveyed: ScatPacket.reviewableIds().length, all: mine.length };
+    var b = function (code, txt) { return '<button type="button" class="epchip' + (mode === code ? ' on' : '') + '" data-ep="' + code + '">' + txt + ' (' + n[code] + ')</button>'; };
+    el.innerHTML = '<div class="epchips">' + b('ready', 'Ready for review') + b('surveyed', 'Surveyed') + b('all', 'All segments') + '</div>' +
+      '<div class="hint">Map: <span class="epkey ready"></span> ready (treated) &nbsp; <span class="epkey surveyed"></span> surveyed &nbsp; <span class="epkey other"></span> other</div>';
+    el.classList.remove('hidden');
+  }
+  function epMapGroup(id, ready, surveyed) { return ready[id] ? 'ready' : surveyed[id] ? 'surveyed' : 'other'; }
   /** The coordinator's status when set; otherwise derived from what is on the phone, marked as such. */
   function segStatusLabel(id) {
     var st = ScatPacket.status(id), pk = ScatPacket.segment(id);
@@ -410,8 +441,8 @@
   }
   function nearestSegment(lat, lon) {
     var pool = visibleSegs();
-    if (F.phase === 'endpoint' && window.ScatPacket && !F._allSegs) {   // only reviewable segments in the endpoint phase
-      var ids = ScatPacket.reviewableIds();
+    if (F.phase === 'endpoint' && window.ScatPacket && epFilter() !== 'all') {   // the endpoint filter: ready, or surveyed
+      var ids = epFilter() === 'ready' ? Object.keys(epReadySet()) : ScatPacket.reviewableIds();
       pool = pool.filter(function (s) { return ids.indexOf(s.segment_id) >= 0; });
     }
     var best = null;
@@ -610,7 +641,11 @@
   function drawSegLines() {
     if (!view || !AG) return;
     var segs = visibleSegs(), di = drawingInfo('segments');
-    var key = (S.incident && S.incident.incident_id || '') + '|' + (cfg && cfg.version || '') + '|' + segs.length;
+    // Endpoint Review: colour by ready / surveyed / other instead of the web map's style
+    var ep = F && F.phase === 'endpoint' && window.ScatPacket, ready = {}, surveyed = {};
+    if (ep) { ready = epReadySet(); ScatPacket.reviewableIds().forEach(function (id) { surveyed[id] = 1; }); }
+    var key = (S.incident && S.incident.incident_id || '') + '|' + (cfg && cfg.version || '') + '|' + segs.length +
+              (ep ? '|ep:' + Object.keys(ready).sort().join(',') + '/' + Object.keys(surveyed).length : '');
     if (key !== segKey) {
       segKey = key;
       if (segLyr) map.remove(segLyr);
@@ -620,15 +655,20 @@
         title: 'SCAT shoreline segments', objectIdField: 'oid', geometryType: 'polyline', spatialReference: sr,
         fields: [{ name: 'oid', type: 'oid' }, { name: 'segment_id', type: 'string' }, { name: 'seg_name', type: 'string' },
                  { name: 'seg_label', type: 'string' }, { name: 'esi_code', type: 'string' }, { name: 'esi_desc', type: 'string' },
-                 { name: 'bank', type: 'string' }],
+                 { name: 'bank', type: 'string' }, { name: 'ep', type: 'string' }],
         source: segs.map(function (s, i) {
           return { geometry: { type: 'polyline', spatialReference: sr,
                                paths: s.path.map(function (part) { return part.map(function (c) { return [c[1], c[0]]; }); }) },
                    attributes: { oid: i + 1, segment_id: s.segment_id, seg_name: s.name || s.segment_id, seg_label: s.short || s.name || '',
-                                 esi_code: s.esi_code || '', esi_desc: s.esi_desc || '', bank: s.bank || '' } };
+                                 esi_code: s.esi_code || '', esi_desc: s.esi_desc || '', bank: s.bank || '',
+                                 ep: ep ? epMapGroup(s.segment_id, ready, surveyed) : '' } };
         }),
-        renderer: di && di.renderer ? AG.rendererJson.fromJSON(di.renderer)
-                                    : { type: 'simple', symbol: { type: 'simple-line', color: [255, 213, 79], width: 4 } },
+        renderer: ep ? { type: 'unique-value', field: 'ep', uniqueValueInfos: [
+                          { value: 'ready', label: 'Ready for review', symbol: { type: 'simple-line', color: [186, 104, 200], width: 6 } },
+                          { value: 'surveyed', label: 'Surveyed', symbol: { type: 'simple-line', color: [255, 213, 79], width: 3.5 } }],
+                        defaultSymbol: { type: 'simple-line', color: [107, 111, 112, 0.75], width: 2 } }
+                 : di && di.renderer ? AG.rendererJson.fromJSON(di.renderer)
+                 : { type: 'simple', symbol: { type: 'simple-line', color: [255, 213, 79], width: 4 } },
         labelingInfo: labelsFrom(di), labelsVisible: true
       });
       map.add(segLyr, map.layers.indexOf(pinLyr));   // under your point
@@ -1778,6 +1818,11 @@
     // Endpoint Review screens
     $('scPacketBar').addEventListener('click', function (e) { if (e.target.id === 'scPacketSync') syncPacket(); });
     $('scSegAll').addEventListener('click', function () { F._allSegs = !F._allSegs; renderSegments(); });
+    $('scEpFilter').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-ep]'); if (!b || !F) return;
+      F._epFilter = b.dataset.ep; F._segDecided = F._segDecided || !!F.segment;
+      renderSegments();
+    });
     $('scRecBody').addEventListener('click', function (e) { var img = e.target.closest('img.th'); if (img && img.src) window.open(img.src, '_blank'); });
     $('scCritTiles').addEventListener('click', function (e) { var b = e.target.closest('.tile'); if (b) onCritTile('answer', b.dataset.code); });
     $('scCritWhere').addEventListener('click', function (e) { var b = e.target.closest('.tile'); if (b) onCritTile('bank_zone', b.dataset.code); });
