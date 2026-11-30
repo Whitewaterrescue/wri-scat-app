@@ -260,7 +260,8 @@
     var v = d[s.field];
     $('scTileQ').innerHTML = A.esc(s.q) + (s.sub ? '<small>' + A.esc(s.sub) + '</small>' : '') +
       (mapNote ? '<small class="map-prefill">' + A.esc(mapNote) + '</small>' : '');
-    var picked = s.preset ? (v == null || v === '' ? '' : (s.preset.indexOf(Number(v)) >= 0 ? String(v) : '__other')) : v;
+    // QA 2026-11-30: 'Other…' empties the value, so an empty value must still show the number box while Other is open
+    var picked = s.preset ? (v == null || v === '' ? (otherOpen === s.key ? '__other' : '') : (s.preset.indexOf(Number(v)) >= 0 ? String(v) : '__other')) : v;
     tiles($('scTiles'), optsFor(s), picked, !!s.multi, s.tones, s.selTone);
     var other = !!s.preset && picked === '__other';
     $('scTileNumBox').classList.toggle('hidden', !other);
@@ -297,6 +298,7 @@
       ? 'Pre-filled from the shoreline map: ' + what + '. Tap a different answer if it\u2019s wrong.'
       : 'The shoreline map said ' + what + '; you changed it.';
   }
+  var otherOpen = '';   // key of the preset screen whose 'Other…' box is open (cleared on a preset tap / screen change)
   var lastGo = 0;   // taps in the first 300 ms after a screen change are ignored (gloved double-taps)
   function onTile(code) {
     var s = cur(), d = data(); if (!s.field) return;
@@ -307,8 +309,8 @@
       renderTileScreen(s); return;
     }
     if (s.preset) {
-      if (code === '__other') { d[s.field] = d[s.field] != null && s.preset.indexOf(Number(d[s.field])) < 0 ? d[s.field] : ''; renderTileScreen(s); $('scTileNum').focus(); return; }
-      d[s.field] = Number(code);
+      if (code === '__other') { otherOpen = s.key; d[s.field] = d[s.field] != null && s.preset.indexOf(Number(d[s.field])) < 0 ? d[s.field] : ''; renderTileScreen(s); $('scTileNum').focus(); return; }
+      otherOpen = ''; d[s.field] = Number(code);
     } else d[s.field] = code;
     if (s.key === 'oil' && code === 'no') d.extent = '';
     delete (F.sub ? F.sub.skipped : F.skipped)[s.key];
@@ -1159,7 +1161,7 @@
     return Array.isArray(v) ? v.length > 0 : (v != null && v !== '');
   }
   function go(i) {
-    clearTimeout(advancing);
+    clearTimeout(advancing); otherOpen = '';
     var scr = screens(), d = data(), last = scr.length - 1;
     i = Math.max(0, Math.min(last, i));
     while (i < last && scr[i].when && !scr[i].when(d)) i++;
@@ -1175,8 +1177,8 @@
     $('scSkip').classList.toggle('hidden', !!s.required || isReview);
     $('scNext').classList.toggle('hidden', isReview);
     $('scSave').classList.toggle('hidden', !isReview);
-    $('scNext').textContent = subLast ? 'Done' : (s.single && !s.preset && !hasData(s, d) ? 'Tap an answer' : 'Next');
-    render();
+    render();   // first: the map pre-fill sets the answer while rendering (QA 2026-11-30: label said 'Tap an answer' over a ticked pre-fill)
+    $('scNext').textContent = subLast ? 'Done' : (s.single && !s.preset && !hasData(s, data()) ? 'Tap an answer' : 'Next');
     window.scrollTo(0, 0);
     var dr = document.querySelector('.dright'); if (dr) dr.scrollTop = 0;
     syncPhaseTabs();
