@@ -128,7 +128,8 @@
         if (r.status !== 'sent') acts += '<button class="link" data-act="retry" data-id="' + r.recon_id + '">Retry now</button>';
         if (r.status === 'failed' && r.error_code === 'incident_unknown') acts += '<button class="link" data-act="reinc" data-id="' + r.recon_id + '">File to the selected incident</button>';
         if (r.status === 'sent' && r.photos_failed) acts += '<button class="link" data-act="retry" data-id="' + r.recon_id + '">Retry photos</button>';
-        acts += '<button class="link" data-act="discard" data-id="' + r.recon_id + '">Discard</button>';
+        // an uploaded record is safe on the server; 'Discard' under it read as 'delete my report' (QA 2026-12-01 P4-11)
+        acts += '<button class="link" data-act="discard" data-id="' + r.recon_id + '">' + (r.status === 'sent' ? 'Remove from this phone' : 'Discard') + '</button>';
         return '<div class="item"><div class="t">' + esc(recordTitle(r)) + ' · ' + esc(r.incident ? r.incident.project_key : '') + '</div>' +
           '<div>' + new Date(r.created_at).toLocaleString() + (r.photo_count ? ' · ' + r.photo_count + ' photo(s)' : '') + '</div>' +
           '<div class="s ' + cls + '">' + esc(st) + '</div><div class="acts">' + acts + '</div></div>';

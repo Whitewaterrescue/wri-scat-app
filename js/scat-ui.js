@@ -315,6 +315,7 @@
     if (s.key === 'oil' && code === 'no') d.extent = '';
     delete (F.sub ? F.sub.skipped : F.skipped)[s.key];
     renderTileScreen(s);
+    if ($('scNext').textContent === 'Tap an answer') $('scNext').textContent = 'Next';   // answered: don't nag during the auto-advance pause (P4-04)
     clearTimeout(advancing);
     advancing = setTimeout(function () { go(idx() + 1); }, 180);
   }
@@ -327,6 +328,8 @@
     return 2 * R * Math.asin(Math.sqrt(h));
   }
   function renderSegments() {
+    var sub = $('scSegSub');   // only claim 'picked for you' when the auto-pick actually picked (QA P2-04)
+    if (sub) sub.textContent = F && F._segAuto && F.segment ? 'Picked for you from your point (nearest); tap another here or on the map to change it.' : 'Tap your segment here or on the map.';
     var q = $('scSegSearch').value.trim().toLowerCase();
     var inc = S.incident && S.incident.incident_id;
     var all = segments().filter(function (s) { return !s.incident_id || !inc || String(s.incident_id) === String(inc); });
@@ -709,6 +712,8 @@
       symbol: { type: 'simple-marker', size: 14, color: [240, 165, 0], outline: { color: [255, 255, 255], width: 2 } } }));
   }
   function setLoc(target, lat, lon, acc, from, coordsId, latId, lonId) {
+    // a NEW point with nothing chosen yet re-opens the auto-pick (after 'Pick another', a later map tap never re-asked: QA P2-04)
+    if (target === F && !F.segment && from !== 'drone' && from !== 'restore') F._segDecided = false;   // drone follow repeats; don't nag
     target.lat = Number(lat); target.lon = Number(lon); target.acc = acc == null ? null : Math.round(acc);
     $(coordsId).textContent = target.lat.toFixed(6) + ', ' + target.lon.toFixed(6) + (target.acc != null ? '  ± ' + target.acc + ' m' : '') + (from === 'map' ? '  (from the map)' : from === 'drone' ? '  (drone position)' : '');
     if (from !== 'typed' && latId) {   // inputs hold magnitudes; the hemisphere toggles hold the sign
@@ -1013,7 +1018,7 @@
     loadThumbs($('scRecBody'));
   }
   function critItem(c) {
-    return F.items[c.criterion_id] = F.items[c.criterion_id] || { criterion_id: c.criterion_id, group: c.group, criterion: c.criterion, method: c.method, placeholder: !!c.placeholder, answer: '', bank_zone: '', oil_extent: '', not_checked_reason: '' };
+    return F.items[c.criterion_id] = F.items[c.criterion_id] || { criterion_id: c.criterion_id, group: c.group, criterion: c.criterion, method: c.method, placeholder: !!c.placeholder, answer: '', bank_zone: '', oil_extent: '', not_checked_reason: '', note: '' };
   }
   function photosTagged(tag) { return F.photos.filter(function (p) { return p.tag === tag; }).length; }
   function renderCrit(s) {
@@ -1028,6 +1033,11 @@
     }
     $('scCritWhy').classList.toggle('hidden', it.answer !== 'not_checked');
     if (it.answer === 'not_checked') tiles($('scCritReason'), list('not_checked_reason'), it.not_checked_reason, false, null, 'amber');
+    // one free-text note per criterion (QA 2026-12-01 P4-02/P4-08): 'where exactly' when not met, the description when 'Other'
+    var otherBox = it.answer === 'not_checked' && it.not_checked_reason === 'other';
+    $('scCritOtherBox').classList.toggle('hidden', !otherBox);
+    $('scCritNote').value = it.answer === 'not_met' ? it.note : '';
+    $('scCritOther').value = otherBox ? it.note : '';
     var n = photosTagged('crit:' + c.criterion_id);
     $('scCritPhotoN').textContent = n ? n + ' photo' + (n === 1 ? '' : 's') + ' of this' : '';
   }
@@ -1036,13 +1046,16 @@
     if (Date.now() - lastGo < 300) return;
     var it = critItem(s.crit);
     if (which === 'answer') {
+      if (it.answer !== code) it.note = '';   // the note belongs to the answer it was written under
       it.answer = code; delete F.skipped[s.key];
       renderCrit(s);
       if (code === 'meets') { clearTimeout(advancing); advancing = setTimeout(function () { go(idx() + 1); }, 180); }
       return;
     }
     it[which] = it[which] === code ? '' : code;
+    if (which === 'not_checked_reason' && it.not_checked_reason !== 'other') it.note = '';
     renderCrit(s);
+    if (which === 'not_checked_reason' && it.not_checked_reason === 'other') $('scCritOther').focus();
   }
   function zoneReview(z) {
     var f = z.fields || {};
@@ -1864,6 +1877,7 @@
     $('scEpFilter').addEventListener('click', function (e) {
       var b = e.target.closest('[data-ep]'); if (!b || !F) return;
       F._epFilter = b.dataset.ep; F._segDecided = F._segDecided || !!F.segment;
+      autoPickSegment();   // no-op once decided; otherwise the 'nearest' message follows the new pool (P4-03)
       renderSegments();
     });
     $('scRecBody').addEventListener('click', function (e) { var img = e.target.closest('img.th'); if (img && img.src) window.open(img.src, '_blank'); });
@@ -1884,9 +1898,13 @@
     $('scLookTiles').addEventListener('click', function (e) { var b = e.target.closest('.tile'); if (b) onDecisionTile('another_look_condition', b.dataset.code); });
     $('scLookDate').addEventListener('input', function () { F.another_look_date = this.value; });
     $('scWhatLeft').addEventListener('input', function () { F.what_is_left = this.value; });
+    ['scCritNote', 'scCritOther'].forEach(function (id) {
+      $(id).addEventListener('input', function () { var s = cur(); if (s.section === 'crit') critItem(s.crit).note = this.value; });
+    });
     window.addEventListener('packet:changed', function () {
       if (!F || F.phase !== 'endpoint') return;
-      if (!F.sub && cur().section === 'where') { renderPacketBar(); renderSegments(); }
+      // re-run the auto-pick too: a GPS fix that landed before the packet saw an empty 'ready' pool and said 'no segment within 150 m' (QA 2026-12-01 P4-03)
+      if (!F.sub && cur().section === 'where') { renderPacketBar(); autoPickSegment(); renderSegments(); }
       else if (!F.sub && cur().section === 'recommended') render();
     });
     $('scNext').addEventListener('click', next);

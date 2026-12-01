@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
   <!-- ?v= stamps = APP_VERSION in sw.js; bump both together -->
-  <link rel="stylesheet" href="css/app.css?v=2026-12-01-15">
+  <link rel="stylesheet" href="css/app.css?v=2026-12-01-16">
 </head>
 <body>
   <header class="header">
@@ -88,7 +88,7 @@
         </div>
         <div class="hint">Type the numbers only; West and North are assumed.</div>
       </div>
-      <div class="sq" style="margin-top:18px">Segment<small>Picked for you from your point (nearest); tap another here or on the map to change it.</small></div>
+      <div class="sq" style="margin-top:18px">Segment<small id="scSegSub">Tap your segment here or on the map.</small></div>
       <!-- Endpoint Review only: which segments to list + colour on the map (Caleb 2026-11-30) -->
       <div class="epfilter hidden" id="scEpFilter"></div>
       <div class="field"><input id="scSegSearch" placeholder="Find a segment, e.g. YEL-7.5" autocomplete="off"></div>
@@ -197,10 +197,12 @@
         <div class="tiles" id="scCritWhere"></div>
         <div class="subq">How much?</div>
         <div class="tiles" id="scCritHow"></div>
+        <div class="field" style="margin-top:10px"><label for="scCritNote">Where exactly? <span class="hint" style="display:inline">(optional)</span></label><textarea id="scCritNote" rows="2" placeholder="e.g. boulders by the bridge pillar"></textarea></div>
       </div>
       <div class="hidden" id="scCritWhy">
         <div class="subq">Why not?</div>
         <div class="tiles" id="scCritReason"></div>
+        <div class="field hidden" id="scCritOtherBox" style="margin-top:10px"><label for="scCritOther">Describe</label><textarea id="scCritOther" rows="2" placeholder="Why it could not be checked"></textarea></div>
       </div>
       <button class="btn btn-ghost btn-big" type="button" id="scCritCam" style="margin-top:14px">📷 Photo of this</button>
       <div class="hint center" id="scCritPhotoN"></div>
@@ -320,12 +322,12 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="js/config.js?v=2026-12-01-15"></script>
-  <script src="js/store.js?v=2026-12-01-15"></script>
-  <script src="js/api.js?v=2026-12-01-15"></script>
-  <script src="js/outbox.js?v=2026-12-01-15"></script>
-  <script src="js/forms.js?v=2026-12-01-15"></script>
-  <script src="js/shell.js?v=2026-12-01-15"></script>
+  <script src="js/config.js?v=2026-12-01-16"></script>
+  <script src="js/store.js?v=2026-12-01-16"></script>
+  <script src="js/api.js?v=2026-12-01-16"></script>
+  <script src="js/outbox.js?v=2026-12-01-16"></script>
+  <script src="js/forms.js?v=2026-12-01-16"></script>
+  <script src="js/shell.js?v=2026-12-01-16"></script>
   <!-- Reference photos (NOAA job aid): one sheet shared by every tile screen; see ref/README.md -->
   <div class="refsheet hidden" id="scRefSheet">
     <div class="refpanel">
@@ -343,10 +345,10 @@
       <div class="dphfoot"><button class="btn btn-next" type="button" id="scDphAdd" disabled>Add selected</button></div>
     </div>
   </div>
-  <script src="js/scat-ref.js?v=2026-12-01-15"></script>
-  <script src="js/scat-packet.js?v=2026-12-01-15"></script>
-  <script src="js/overlays.js?v=2026-12-01-15"></script>
-  <script src="js/scat-ui.js?v=2026-12-01-15"></script>
+  <script src="js/scat-ref.js?v=2026-12-01-16"></script>
+  <script src="js/scat-packet.js?v=2026-12-01-16"></script>
+  <script src="js/overlays.js?v=2026-12-01-16"></script>
+  <script src="js/scat-ui.js?v=2026-12-01-16"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
