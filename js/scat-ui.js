@@ -322,6 +322,15 @@
 
   // ---------- where ----------
   function segments() { return (cfg && cfg.segments) || []; }
+  /* The incident's segments (QA run 3, 2026-12-01): a reach tagged to this incident always shows. Untagged reaches
+   * (pre-planning, or tagged to a closed incident -- the API sends '' for both) show only while the incident has
+   * no reach of its own: with five old test reaches untagged, a new incident listed every one of them. */
+  function incidentSegs() {
+    var inc = S.incident && S.incident.incident_id, all = segments();
+    if (!inc) return all;
+    var own = all.filter(function (s) { return String(s.incident_id) === String(inc); });
+    return own.length ? own : all.filter(function (s) { return !s.incident_id; });
+  }
   function distM(a1, o1, a2, o2) {   // great-circle metres, good enough for sorting
     var R = 6371000, r = Math.PI / 180, dA = (a2 - a1) * r, dO = (o2 - o1) * r;
     var h = Math.sin(dA / 2) * Math.sin(dA / 2) + Math.cos(a1 * r) * Math.cos(a2 * r) * Math.sin(dO / 2) * Math.sin(dO / 2);
@@ -331,8 +340,7 @@
     var sub = $('scSegSub');   // only claim 'picked for you' when the auto-pick actually picked (QA P2-04)
     if (sub) sub.textContent = F && F._segAuto && F.segment ? 'Picked for you from your point (nearest); tap another here or on the map to change it.' : 'Tap your segment here or on the map.';
     var q = $('scSegSearch').value.trim().toLowerCase();
-    var inc = S.incident && S.incident.incident_id;
-    var all = segments().filter(function (s) { return !s.incident_id || !inc || String(s.incident_id) === String(inc); });
+    var all = incidentSegs();
     var ep = F.phase === 'endpoint' && window.ScatPacket, mode = ep ? epFilter() : '', ready = ep ? epReadySet() : {};
     if (ep && mode !== 'all') {   // ready = Ops finished treating (status 'treated'); surveyed = a survey or an STR on this phone
       var ids = mode === 'ready' ? Object.keys(ready) : ScatPacket.reviewableIds(), have = {};
@@ -398,8 +406,8 @@
     return F._epFilter;
   }
   function renderEpFilter() {
-    var el = $('scEpFilter'), mode = epFilter(), inc = S.incident && S.incident.incident_id;
-    var mine = segments().filter(function (s) { return !s.incident_id || !inc || String(s.incident_id) === String(inc); });
+    var el = $('scEpFilter'), mode = epFilter();
+    var mine = incidentSegs();
     var n = { ready: Object.keys(epReadySet()).length, surveyed: ScatPacket.reviewableIds().length, all: mine.length };
     var b = function (code, txt) { return '<button type="button" class="epchip' + (mode === code ? ' on' : '') + '" data-ep="' + code + '">' + txt + ' (' + n[code] + ')</button>'; };
     el.innerHTML = '<div class="epchips">' + b('ready', 'Ready for review') + b('surveyed', 'Surveyed') + b('all', 'All segments') + '</div>' +
@@ -540,10 +548,7 @@
   var ARCGIS = 'https://js.arcgis.com/4.29/';
   var AG = null, map = null, view = null, segLyr = null, segKey = '', segHl = null, pinLyr = null, segFitted = false, agLoading = false;
   function visibleSegs() {
-    var inc = S.incident && S.incident.incident_id;
-    return segments().filter(function (s) {
-      return s.path && s.path.length && (!s.incident_id || !inc || String(s.incident_id) === String(inc));
-    });
+    return incidentSegs().filter(function (s) { return s.path && s.path.length; });
   }
   function loadArcgis(done) {
     if (AG) return done();
