@@ -1380,12 +1380,12 @@
       Object.assign(fields, { oil_present: F.oil, oil_extent: F.extent, water_trend: F.trend, access: F.access, hazards: F.hazards.slice(), hazard_note: F.hazardNote, priority: F.priority });
     } else if (F.phase === 'endpoint') {
       var st0 = sticky(); st0.water_level = F.water_level; st0.water_trend = F.water_trend; A.lsSet(STICKY_KEY, JSON.stringify(st0));
-      var pk = packet(), st = pkStr(pk), b = pkBasis(pk), curPk = window.ScatPacket && ScatPacket.current(), scr = screens(), ms = strMethods();
+      var pk = packet(), st = pkStr(pk), basis = pkBasis(pk), curPk = window.ScatPacket && ScatPacket.current(), scr = screens(), ms = strMethods();
       var follow = F.decision === 'not_met' ? (F.followup_methods === null ? ms.slice() : F.followup_methods.slice()) : [];
       Object.assign(fields, {
         decision: F.decision, water_level: F.water_level, water_trend: F.water_trend,
-        str_uuid: st ? st.uuid : '', str_revision: st ? st.str_revision : null, basis_survey_uuid: b ? b.uuid : '',
-        latest_survey_uuid: pk && pk.latest_survey ? pk.latest_survey.uuid : (b ? b.uuid : ''),
+        str_uuid: st ? st.uuid : '', str_revision: st ? st.str_revision : null, basis_survey_uuid: basis ? basis.uuid : '',
+        latest_survey_uuid: pk && pk.latest_survey ? pk.latest_survey.uuid : (basis ? basis.uuid : ''),
         criteria_version: (curPk && curPk.criteria_version) || (cfg && cfg.criteria_version) || '', packet_fetched_at: (curPk && curPk.fetched_at) || '',
         shore_code: epShoreCode(pk), oil_category: epOilCat(pk),
         what_is_left: F.what_is_left, followup_methods: follow, followup_same_as_str: F.decision === 'not_met' ? (ms.length > 0 && follow.length === ms.length && ms.every(function (m) { return follow.indexOf(m) >= 0; })) : null,
