@@ -1,4 +1,6 @@
-/* Copied unchanged from Whitewaterrescue/wri-recon (branch jack/scat-recon-tab, f84d741) on 2026-10-29. Keep in sync; do not edit here. */
+/* Copied from Whitewaterrescue/wri-recon (branch jack/scat-recon-tab, f84d741) on 2026-10-29. SCAT change (QA run 4, 2026-12-01):
+ * a failed fetch is 'offline' only when the phone says it is offline; otherwise it is a transient network error
+ * (a GAS redirect / CORS hiccup also rejects fetch with a TypeError) and the outbox retries it quickly. */
 /* WRI Recon (offline) — transport to the Recon Apps Script JSON API (Api.gs).
  *
  * POST is text/plain JSON (a CORS "simple request": GAS can't answer OPTIONS);
@@ -22,7 +24,10 @@
     return fetch(url, opts).then(function (r) { return r.text(); }, function (e) {
       if (timer) clearTimeout(timer);
       var timedOut = e && e.name === 'AbortError';
-      throw fail(timedOut ? 'timeout' : 'network', timedOut ? 'Upload timed out' : 'No connection', false, !timedOut);
+      // QA run 4 (R4-L-09 / R4-T-04): fetch rejects the same way for 'no signal' and for a dropped / blocked reply
+      // (GAS 302 -> googleusercontent without CORS headers when Google is busy). Only navigator.onLine === false is 'No signal'.
+      var offline = !timedOut && typeof navigator !== 'undefined' && navigator.onLine === false;
+      throw fail(timedOut ? 'timeout' : offline ? 'offline' : 'network', timedOut ? 'Upload timed out' : offline ? 'No signal' : 'Connection dropped', false, offline);
     }).then(function (text) {
       if (timer) clearTimeout(timer);
       var t = String(text || '').replace(/^﻿/, '').trim();

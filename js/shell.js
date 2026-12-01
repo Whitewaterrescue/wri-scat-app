@@ -1,6 +1,7 @@
 /* WRI SCAT (offline) — the shell around scat-ui.js: incident picker, saved list, upload triggers,
  * small helpers. This is the SCAT app's own page; nothing here is shared with WRI Field Forms at
- * runtime (store.js / api.js / outbox.js are copies of that app's files, kept identical).
+ * runtime (store.js / api.js / outbox.js are copies of that app's files; api.js / outbox.js carry the
+ * QA run 4 quick-retry change, see their headers).
  *
  * Records are saved on the phone first (IndexedDB) and the outbox uploads them whenever there's
  * signal: on open, when the phone comes back online, when the app is brought to the front, and every
@@ -129,9 +130,12 @@
         else {
           cls = 'amber';
           var wait = (r.next_try || 0) - Date.now();
-          st = (r.submitted ? 'Record uploaded · ' + sent + ' of ' + r.photo_count + ' photo' + (r.photo_count === 1 ? '' : 's') + ' sent' : 'Waiting to upload') +
-            (r.last_error ? ' · last try: ' + r.last_error : '') +
-            (wait > 5000 ? ' · next try in ' + (wait > 90000 ? Math.round(wait / 60000) + ' min' : Math.round(wait / 1000) + ' s') + ' (or tap Retry now)' : '');
+          // QA run 4: 'No signal' only when the phone is offline; an online phone says the try failed and that it retries by itself
+          var online = navigator.onLine !== false, inS = wait > 90000 ? Math.round(wait / 60000) + ' min' : Math.round(Math.max(1000, wait) / 1000) + ' s';
+          st = (r.submitted ? 'Record uploaded · ' + sent + ' of ' + r.photo_count + ' photo' + (r.photo_count === 1 ? '' : 's') + ' sent' : online ? (r.last_error ? 'Not uploaded yet' : 'Uploading…') : 'Waiting for signal') +
+            (!online ? ' · uploads by itself when you are back in coverage'
+              : r.last_error && r.last_error !== 'No signal' ? ' · upload failed (' + r.last_error + '), retrying' + (wait > 0 ? ' in ' + inS : '…') + ' (or tap Retry now)'
+              : wait > 5000 ? ' · next try in ' + inS + ' (or tap Retry now)' : '');
         }
         var acts = '';
         if (r.status !== 'sent') acts += '<button class="link" data-act="retry" data-id="' + r.recon_id + '">Retry now</button>';

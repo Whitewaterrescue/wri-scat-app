@@ -1,4 +1,6 @@
-/* Copied unchanged from Whitewaterrescue/wri-recon (branch jack/scat-recon-tab, f84d741) on 2026-10-29. Keep in sync; do not edit here. */
+/* Copied from Whitewaterrescue/wri-recon (branch jack/scat-recon-tab, f84d741) on 2026-10-29. SCAT change (QA run 4, 2026-12-01):
+ * transient failures while online retry by themselves after 3 s, 10 s, 30 s (then the slow backoff), and 'No signal'
+ * is only written when the phone is actually offline. */
 /* WRI Recon (offline) — the outbox. Runs in the page and in the service worker.
  *
  * A saved point is a `records` row plus one `photos` row per photo. The drain
@@ -25,7 +27,19 @@
     } catch (e) {}
   }
 
-  function backoff(n) { return Math.min(BACKOFF_MAX, BACKOFF_MIN * Math.pow(2, Math.max(0, n - 1))); }
+  // QA run 4: the first retries come fast (a dropped reply on an online phone used to wait for a manual 'Upload now')
+  var QUICK = [3000, 10000, 30000], retryT = null;
+  function backoff(n) { return n <= QUICK.length ? QUICK[Math.max(0, n - 1)] : Math.min(BACKOFF_MAX, BACKOFF_MIN * Math.pow(2, n - QUICK.length - 1)); }
+  /** After a drain: wake up for the soonest queued record that is due within 2 min (only while online). */
+  function scheduleRetry() {
+    return Store.all('records').then(function (rs) {
+      var next = (rs || []).filter(function (r) { return r.status === 'queued' && (r.next_try || 0) > Date.now(); })
+        .reduce(function (m, r) { return Math.min(m, r.next_try); }, Infinity);
+      if (retryT) { clearTimeout(retryT); retryT = null; }
+      if (next === Infinity || next - Date.now() > 120000) return;
+      retryT = setTimeout(function () { retryT = null; if (!g.navigator || g.navigator.onLine !== false) Outbox.drain(); }, Math.max(500, next - Date.now() + 50));
+    }).catch(function () {});
+  }
 
   function blobToBase64(blob) {
     return blob.arrayBuffer().then(function (buf) {
@@ -224,7 +238,7 @@
                 }));
               });
             }
-            if (e.offline) {   // no signal: not this record's fault -- no backoff, stop and wait for signal
+            if (e.offline) {   // no signal (the phone says it is offline): not this record's fault -- no backoff, stop and wait for signal
               stop = true; r.last_error = 'No signal';
             } else if (e.permanent) { r.status = 'failed'; r.error_code = e.code; r.last_error = e.message; }
             else { r.attempts = (r.attempts || 0) + 1; r.next_try = Date.now() + backoff(r.attempts); r.last_error = e.message; }
@@ -234,7 +248,7 @@
       }, park);
     }).then(function () { return Outbox.prune(); })
       .catch(function (e) { try { console.warn('drain', e); } catch (x) {} })
-      .then(function () { running = false; emit(); });
+      .then(function () { running = false; emit(); return scheduleRetry(); });
   }
 
   /**

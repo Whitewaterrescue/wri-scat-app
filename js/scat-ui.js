@@ -1,7 +1,7 @@
 /* WRI Field Forms — SCAT tab (2026-10-28): Recon SCAT and SCAT Survey phases.
  *
  * Screens in the spirit of Esri QuickCapture: one question per screen, big colour tiles, a
- * single-choice tap answers and moves on, no dropdowns, typing only for notes, an unlisted
+ * tap selects and Next moves on (no auto-advance since QA run 4: it caused ghost taps), no dropdowns, typing only for notes, an unlisted
  * segment ID, and name / team / organisation (remembered). Every screen has Skip except the
  * ones that catalogue the record (segment or location; a zone's bank -- never a GPS point, QA run 3 B1).
  * Skipped screens are recorded as skipped (fields.skipped), not as empty.
@@ -27,7 +27,7 @@
  */
 (function () {
   var A, $, S;
-  var cfg = null, F = null, advancing = null;
+  var cfg = null, F = null;
   var PHASE_KEY = 'wri_scat_phase', STICKY_KEY = 'wri_scat_sticky';
   // D5: the 'placeholder' tag on endpoint criteria is for data managers (?role=manager) only -- crews doubted the whole checklist
   var MANAGER = /[?&]role=manager(&|$)/.test(location.search);
@@ -308,10 +308,14 @@
       : 'The shoreline map said ' + what + '; you changed it.';
   }
   var otherOpen = '';   // key of the preset screen whose 'Other…' box is open (cleared on a preset tap / screen change)
-  var lastGo = 0;   // taps in the first 300 ms after a screen change are ignored (gloved double-taps)
+  // QA run 4 (R4-A-01 / R4-R-01 / R4-L-02): no auto-advance anywhere -- a tap only selects, the crew taps Next. And for
+  // TAP_GUARD_MS after ANY screen change (go(): Next, Back, Skip, a zone / pit opened or closed, a jump from the review)
+  // taps on answer tiles and on the Back / Skip / Next row are dropped, so a tap meant for the last screen can't land here.
+  var TAP_GUARD_MS = 400, lastGo = 0;
+  function tapGuarded() { return Date.now() - lastGo < TAP_GUARD_MS; }
   function onTile(code) {
     var s = cur(), d = data(); if (!s.field) return;
-    if (Date.now() - lastGo < 300) return;
+    if (tapGuarded()) return;
     if (s.multi) {
       var arr = d[s.field] = d[s.field] || [];
       var i = arr.indexOf(code); if (i >= 0) arr.splice(i, 1); else arr.push(code);
@@ -329,14 +333,8 @@
     }   // 'how much of the bank' is only asked for 'yes' (not unsure / sheen on the water)
     delete (F.sub ? F.sub.skipped : F.skipped)[s.key];
     renderTileScreen(s);
-    if ($('scNext').textContent === 'Tap an answer') $('scNext').textContent = 'Next';   // answered: don't nag during the auto-advance pause (P4-04)
-    clearTimeout(advancing);
-    advancing = setTimeout(function () { go(idx() + 1); }, ADVANCE_MS);
+    navLabel();   // answered: 'Tap an answer' becomes 'Next' (no auto-advance: QA run 4)
   }
-  // D4: one rule everywhere -- a single-choice answer with no follow-up moves on after a short pause, long
-  // enough to see the highlighted tile (a gloved mis-tap is visible); answers that open follow-up fields stay.
-  var ADVANCE_MS = 350;
-  function advanceSoon() { clearTimeout(advancing); advancing = setTimeout(function () { go(idx() + 1); }, ADVANCE_MS); }
   /** Scroll a just-opened follow-up block into view so the answer visibly 'took' (D4). */
   function showFollowUp(id) { var el = $(id); if (el && !el.classList.contains('hidden')) setTimeout(function () { try { el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {} }, 60); }
 
@@ -422,10 +420,12 @@
     });
     return out;
   }
+  // QA run 4 (R4-L-01): every new record starts on Ready. Until the crew taps a chip the filter follows the data: the
+  // first render often comes before the packet's statuses land (nothing 'ready' yet), which used to lock in 'Surveyed'.
   function epFilter() {
-    if (!F._epFilter) F._epFilter = Object.keys(epReadySet()).length ? 'ready' : 'surveyed';
-    F._allSegs = F._epFilter === 'all';
-    return F._epFilter;
+    var f = F._epFilterPicked && F._epFilter ? F._epFilter : Object.keys(epReadySet()).length ? 'ready' : 'surveyed';
+    F._epFilter = f; F._allSegs = f === 'all';
+    return f;
   }
   function renderEpFilter() {
     var el = $('scEpFilter'), mode = epFilter();
@@ -489,12 +489,10 @@
     });
     return best;
   }
+  // QA run 4 (R4-L-01): all of the incident's segments, whatever the endpoint list filter shows -- a crew standing on a
+  // ready segment got 'No segment within 150 m' because the list was on 'Surveyed'. The card says when it isn't ready.
   function nearestSegment(lat, lon) {
     var pool = visibleSegs();
-    if (F.phase === 'endpoint' && window.ScatPacket && epFilter() !== 'all') {   // the endpoint filter: ready, or surveyed
-      var ids = epFilter() === 'ready' ? Object.keys(epReadySet()) : ScatPacket.reviewableIds();
-      pool = pool.filter(function (s) { return ids.indexOf(s.segment_id) >= 0; });
-    }
     var best = null;
     pool.forEach(function (s) { var d = distToPathM(lat, lon, s.path); if (!best || d < best.d) best = { seg: s, d: d }; });
     return best;
@@ -506,7 +504,8 @@
       var s = n.seg;
       F.segment = s.segment_id; F.segmentLabel = s.label || ''; F._segAuto = true;
       if (s.bank && (!F.bank || F._bankAuto)) { F.bank = s.bank; F._bankAuto = true; }
-      showSegAsk('<b>Closest segment: ' + A.esc(s.name || s.segment_id) + '</b> &middot; ' + Math.round(n.d) + ' m from your point' +
+      var notReady = F.phase === 'endpoint' && window.ScatPacket && !epReadySet()[s.segment_id] ? ' &mdash; not marked ready for review yet' : '';
+      showSegAsk('<b>Closest segment: ' + A.esc(s.name || s.segment_id) + '</b> &middot; ' + Math.round(n.d) + ' m from your point' + notReady +
         (s.near || s.label ? '<br><small>' + A.esc([s.near, s.label].filter(Boolean).join(' · ')) + '</small>' : '') + '<br>Is this the segment you are on?', true);
       setTimeout(function () { zoomToSeg(s.segment_id); highlightPicked(); }, 60);
     } else {
@@ -965,13 +964,13 @@
     }).join('') || '<div class="hint">None yet.</div>';
     $('scItemsAdd').textContent = '+ Add ' + (arr.length ? 'another ' : (/^[aeiou]/i.test(s.label) ? 'an ' : 'a ')) + s.label;
   }
-  function openItem(items, i) {
+  function openItem(items, i, at, fromReview) {   // at: the step to open on; fromReview: a step tapped on 'Check and save' (QA run 4)
     var arr = F[items];
     var isNew = i == null;
     if (isNew) { arr.push(items === 'zones' ? newZone() : { zone_ref: '', bank_zone: '', start_lat: null, start_lon: null, notes: '', _pre: {} }); i = arr.length - 1; }
     if (items === 'pits') F.no_pits_dug = '';
-    F.sub = { items: items, index: i, data: arr[i], i: 0, skipped: arr[i].skipped_map || {}, isNew: isNew };
-    go(0);
+    F.sub = { items: items, index: i, data: arr[i], i: 0, skipped: arr[i].skipped_map || {}, isNew: isNew, fromReview: !!fromReview };
+    go(at || 0);
   }
   /** D8 (QA run 3): a new zone starts with what the record already says -- its bank from the segment, what the
    *  oil is on from 'Which of these have oil on them?' (one type) or the bank type. Every question is still asked. */
@@ -1183,13 +1182,13 @@
   }
   function onCritTile(which, code) {
     var s = cur(); if (s.section !== 'crit') return;
-    if (Date.now() - lastGo < 300) return;
+    if (tapGuarded()) return;
     var it = critItem(s.crit);
     if (which === 'answer') {
       if (it.answer !== code) it.note = '';   // the note belongs to the answer it was written under
       it.answer = code; delete F.skipped[s.key];
       renderCrit(s);
-      if (code === 'meets') advanceSoon(); else showFollowUp(code === 'not_met' ? 'scCritNotMet' : 'scCritWhy');
+      if (code !== 'meets') showFollowUp(code === 'not_met' ? 'scCritNotMet' : 'scCritWhy');   // QA run 4: Meets stays here (Photo of this / Next)
       return;
     }
     it[which] = it[which] === code ? '' : code;
@@ -1219,11 +1218,11 @@
   }
   function onRZoneTile(which, code) {
     var s = cur(); if (s.section !== 'rzone') return;
-    if (Date.now() - lastGo < 300) return;
+    if (tapGuarded()) return;
     var zr = zoneReview(s.zone);
     if (which === 'result') {
       zr.result = code; delete F.skipped[s.key]; renderRZone(s);
-      if (code !== 'residual') advanceSoon(); else showFollowUp('scRZResidual');
+      if (code === 'residual') showFollowUp('scRZResidual');
       return;
     }
     if (which === 'oil_character') { var i = zr.oil_character.indexOf(code); if (i >= 0) zr.oil_character.splice(i, 1); else zr.oil_character.push(code); }
@@ -1235,14 +1234,19 @@
     var x = s.pit, f = x.fields || {}, mine = myPitFor(x.uuid), ans = F.pit_again[x.uuid] || '';
     $('scRPq').innerHTML = 'Dig again at pit ' + A.esc(f.pit_id || String(s.n + 1)) + '?<small>Surveyed: ' + A.esc(pitSummary(f) || 'no detail recorded') + '</small>';
     tiles($('scRPTiles'), [{ code: 'yes', label: 'Yes, dig it again' }, { code: 'no', label: 'No' }], ans, false, { yes: 'blue', no: 'grey' });
-    $('scRPDone').innerHTML = mine ? '<div class="picked">Dug: ' + A.esc(itemTitle('pits', mine, F.pits.indexOf(mine))) + ' <button class="link" type="button" id="scRPEdit">edit</button></div>' : '';
+    $('scRPDone').innerHTML = mine ? '<div class="picked">Dug: ' + A.esc(itemTitle('pits', mine, F.pits.indexOf(mine))) + ' <button class="link" type="button" id="scRPEdit">edit</button></div>'
+      : ans === 'yes' ? '<div class="hint">Tap Next to record what you find in the pit.</div>' : '';
   }
   function onRPitTile(code) {
     var s = cur(); if (s.section !== 'rpit') return;
-    if (Date.now() - lastGo < 300) return;
-    var x = s.pit, f = x.fields || {};
+    if (tapGuarded()) return;
+    var x = s.pit;
     F.pit_again[x.uuid] = code; delete F.skipped[s.key];
-    if (code === 'no') { renderRPit(s); advanceSoon(); return; }
+    renderRPit(s);   // QA run 4: a tap only selects; Next opens the pit (yes) or moves on (no)
+  }
+  /** 'Yes, dig it again' + Next: the pit opens, pre-filled from the survey's pit. */
+  function openRPit(s) {
+    var x = s.pit, f = x.fields || {};
     var mine = myPitFor(x.uuid);
     if (!mine) {   // prefilled from the survey's pit so the record is comparable; the reviewer changes what differs
       F.pits.push({ review_of: x.uuid, zone_ref: f.zone_ref || '', bank_zone: f.bank_zone || '', substrate_surface: f.substrate_surface || '',
@@ -1291,10 +1295,10 @@
   }
   function onDecisionTile(which, code) {
     if (cur().section !== 'decision') return;
-    if (Date.now() - lastGo < 300) return;
+    if (tapGuarded()) return;
     if (which === 'decision') {
       F.decision = code; F._decTouched = true; delete F.skipped.decision; renderDecision();
-      if (code === 'met') advanceSoon(); else showFollowUp(code === 'not_met' ? 'scDecNotMet' : 'scDecLook');
+      if (code !== 'met') showFollowUp(code === 'not_met' ? 'scDecNotMet' : 'scDecLook');
       return;
     }
     if (which === 'followup_methods') { var arr = F.followup_methods === null ? strMethods().slice() : F.followup_methods; var i = arr.indexOf(code); if (i >= 0) arr.splice(i, 1); else arr.push(code); F.followup_methods = arr; }
@@ -1329,7 +1333,7 @@
     return Array.isArray(v) ? v.length > 0 : (v != null && v !== '');
   }
   function go(i) {
-    clearTimeout(advancing); otherOpen = '';
+    otherOpen = '';
     var scr = screens(), d = data(), last = scr.length - 1;
     i = Math.max(0, Math.min(last, i));
     while (i < last && scr[i].when && !scr[i].when(d)) i++;
@@ -1341,7 +1345,8 @@
     $('scPhaseBar').classList.toggle('hidden', !F.phase);
     [].forEach.call(document.querySelectorAll('.sstep'), function (el) { el.classList.toggle('active', el.dataset.skey === s.section); });
     $('scProg').style.width = ((vis.indexOf(s) + 1) / vis.length * 100) + '%';
-    var isReview = s.key === 'review', subLast = !!F.sub && i === last;
+    var isReview = s.key === 'review';
+    if (isReview && !F.sub) F._fromReview = false;   // back on 'Check and save': the jump is over
     var first = firstShown(scr, d);   // a zone's 'Which bank?' is hidden on still water: its first screen is then 'Where on the bank?'
     $('scBack').classList.toggle('hidden', !F.sub && i <= first);
     $('scBack').textContent = F.sub && i <= first ? 'Cancel' : 'Back';
@@ -1349,7 +1354,7 @@
     $('scNext').classList.toggle('hidden', isReview);
     $('scSave').classList.toggle('hidden', !isReview);
     render();   // first: the map pre-fill sets the answer while rendering (QA 2026-11-30: label said 'Tap an answer' over a ticked pre-fill)
-    $('scNext').textContent = subLast ? 'Done' : (s.single && !s.preset && !hasData(s, data()) ? 'Tap an answer' : 'Next');
+    navLabel();
     window.scrollTo(0, 0);
     var dr = document.querySelector('.dright'); if (dr) dr.scrollTop = 0;
     syncPhaseTabs();
@@ -1372,6 +1377,27 @@
       setTimeout(function () { if (la != null) view.goTo({ center: [lo, la], zoom: Math.max(view.zoom, 16) }).catch(function () {}); else if (F.segment) zoomToSeg(F.segment); }, 120);
     }
   }
+  /** The Next button's words: 'Tap an answer' on an unanswered single choice; 'Done' / 'Back to check' after a jump from the review. */
+  function navLabel() {
+    if (!F || !F.phase) return;
+    var s = cur(), b = $('scNext'); if (!s) return;
+    var back = F.sub ? !!F.sub.fromReview : !!F._fromReview && s.key !== 'review', subLast = !!F.sub && idx() === screens().length - 1;
+    b.classList.remove('nudge');
+    b.textContent = s.single && !s.preset && !hasData(s, data()) ? 'Tap an answer' : F.sub && (subLast || back) ? 'Done' : back ? 'Back to check' : 'Next';
+  }
+  /** QA run 4: 'pick an answer' is said on the Next button itself (a toast sat over the bottom answers). */
+  function nudgeNext(text) {
+    var b = $('scNext'); b.textContent = text;
+    b.classList.remove('nudge'); void b.offsetWidth; b.classList.add('nudge');
+  }
+  /** QA run 4 (R4-R-03 / R4-A-03): after a line tapped on 'Check and save', Next / Skip go straight back to it. */
+  function backToReview() {
+    if (F.sub) { if (!F.sub.fromReview) return false; closeItem(true); return true; }   // the main flow still stands on the review: closing returns there
+    if (!F._fromReview) return false;
+    var k = screens().map(function (x) { return x.key; }).indexOf('review');
+    if (k < 0) { F._fromReview = false; return false; }
+    go(k); return true;
+  }
   function firstShown(scr, d) { for (var k = 0; k < scr.length; k++) if (!scr[k].when || scr[k].when(d)) return k; return 0; }
   function prev() {
     var i = idx(), scr = screens(), d = data();
@@ -1382,10 +1408,13 @@
   function next() {
     var s = cur(), d = data(), skipped = F.sub ? F.sub.skipped : F.skipped;
     if (s.section === 'where') { var m = check1(); if (m) { A.toast(m); return; } }
+    if (s.required && !hasData(s, d) && s.section === 'tiles') { nudgeNext('Tap an answer'); return; }
     if (s.required && !hasData(s, d)) { A.toast(s.section === 'str' ? ((d.str.scores && d.str.scores.length) ? 'Tap at least one method you recommend (Natural Recovery = leave it to recover).' : 'No methods are mapped here: write the treatment plan in the notes.') : s.section === 'zonegps' ? (SPLIT ? (DRONE ? 'Click the map or use the drone position: a ' : 'Click the map or use your location: a ') : 'Tap Use My Location: a ') + (F.sub.items === 'pits' ? 'pit' : 'zone') + ' needs a point.' : s.section === 'decision' ? 'The decision is the record: tap one of the three.' : 'Tap an answer.'); return; }
-    if (s.single && !s.preset && !hasData(s, d)) { A.toast('Tap an answer, or Skip.'); return; }
+    if (s.single && !s.preset && !hasData(s, d)) { nudgeNext('Tap an answer, or Skip'); return; }
     // Next on an empty optional screen counts as a skip: "skipped, not empty" holds either way
     if (hasData(s, d)) delete skipped[s.key]; else if (!s.required && s.key !== 'review' && s.section !== 'where') skipped[s.key] = true;
+    if (s.section === 'rpit' && F.pit_again[s.pit.uuid] === 'yes' && !myPitFor(s.pit.uuid)) { openRPit(s); return; }   // 'Yes, dig it again' + Next
+    if (backToReview()) return;
     if (F.sub && idx() === screens().length - 1) { closeItem(true); return; }
     go(idx() + 1);
   }
@@ -1393,6 +1422,7 @@
     var s = cur(), d = data(), skipped = F.sub ? F.sub.skipped : F.skipped;
     if (s.required || s.key === 'review') return;
     if (!hasData(s, d)) skipped[s.key] = true;
+    if (backToReview()) return;
     if (F.sub && idx() === screens().length - 1) { closeItem(true); return; }
     go(idx() + 1);
   }
@@ -1454,11 +1484,11 @@
     var files = [].slice.call(input.files || []); input.value = '';
     if (!files.length) { F._photoTag = ''; return; }
     var room = CONFIG.MAX_PHOTOS - F.photos.length;
+    var tag = F._photoTag || '';   // QA run 4 (R4-L-02): bound to the criterion / zone that was showing when the camera opened
     if (files.length > room) A.toast('Up to ' + CONFIG.MAX_PHOTOS + ' photos per record. Save another record for more.');
     files.slice(0, Math.max(0, room)).reduce(function (p, f) {
       return p.then(function () { return A.downscale(f); }).then(function (blob) {
         // where and when the photo was taken rides along as the attachment's description
-        var tag = F._photoTag || '';
         var meta = JSON.stringify({ t: f.lastModified || Date.now(), lat: F.lat, lon: F.lon, segment: F.segment, seg_name: F.segment ? segName(F.segment) : '', phase: F.phase, tag: tag });
         F.photos.push({ blob: blob, name: f.name || 'photo.jpg', url: URL.createObjectURL(blob), meta: meta, tag: tag }); renderPhotos();
         if (tag) { A.toast('Photo added.'); render(); }
@@ -1505,22 +1535,49 @@
   }
 
   // ---------- review + save ----------
-  function row(k, v, skipped) {
-    return '<div class="r"><div class="k">' + A.esc(k) + '</div><div>' + (skipped ? '<span class="skipped">skipped</span>' : A.esc(v || '—')) + '</div></div>';
+  // QA run 4 (R4-R-03 / R4-A-03): every line is tappable -- it opens that question (a zone / pit line opens its steps,
+  // each step tappable), and after the change Next comes straight back here.
+  function row(k, v, skipped, jump, extra) {
+    return '<div class="r' + (jump ? ' rj' : '') + '"' + (jump ? ' data-jump="' + A.esc(jump) + '"' : '') + '><div class="k">' + A.esc(k) + '</div><div class="v">' +
+      (skipped ? '<span class="skipped">skipped</span>' : extra && !v ? '' : A.esc(v || '—')) + (extra || '') + '</div>' + (jump ? '<span class="chev" aria-hidden="true">›</span>' : '') + '</div>';
   }
+  function short(t, n) { t = String(t || ''); return t.length > n ? t.slice(0, n - 1).trim() + '…' : t; }
+  function revBtn(attr, val, text) { return '<button type="button" class="ritem" ' + attr + '="' + A.esc(val) + '">' + text + '</button>'; }
+  /** A zone / pit on the review: its title; tapped, its steps (each opens that step). */
+  function revItems(items, idxs, title) {
+    return idxs.map(function (i) {
+      var it = F[items][i], key = items + ':' + i, open = F._revOpen === key, sk = it.skipped_map || {};
+      var h = revBtn('data-item', key, A.esc(title ? title(it, i) : itemTitle(items, it, i)) + ' <small>' + (open ? 'close' : 'tap to change') + '</small>');
+      if (open) h += '<div class="rsteps">' + ITEM_HALLWAY[items].map(function (st, k) {
+        if (st.when && !st.when(it)) return '';
+        var name = st.section === 'zonegps' ? 'Location' : st.section === 'itemnotes' ? 'Notes' : st.q, val;
+        if (st.section === 'zonegps') val = it.start_lat != null ? 'point set' : 'no point (the segment places it)';
+        else if (st.section === 'itemnotes') val = it.notes || '—';
+        else {
+          var v = it[st.field];
+          if (Array.isArray(v)) val = v.map(function (c) { return String(labelFor(st, c)).split(':')[0]; }).join(', ');
+          else if (v != null && v !== '') val = st.preset ? v + ' ' + st.unit : String(labelFor(st, v)).split(':')[0];
+          val = val || (sk[st.key] ? 'skipped' : '—');
+        }
+        return revBtn('data-istep', key + ':' + k, '<span class="rk">' + A.esc(name) + '</span> ' + A.esc(val));
+      }).join('') + '</div>';
+      return h;
+    }).join('');
+  }
+  function idxsOf(arr, keep) { var out = []; arr.forEach(function (x, i) { if (!keep || keep(x)) out.push(i); }); return out; }
   function renderReview() {
     var sk = F.skipped, html = row('Incident', S.incident ? S.incident.project_key + ' · ' + S.incident.client_name : '') +
       row('Segment', (F.segment ? segName(F.segment) : 'not on a mapped segment' + (F.no_segment_reason ? ' (' + F.no_segment_reason + ')' : '')) +
-          (F.bank ? ' · ' + label('bank_side', F.bank) : '')) +
-      row('Location', F.lat != null ? F.lat.toFixed(6) + ', ' + F.lon.toFixed(6) + (F.acc != null ? ' ± ' + F.acc + ' m' : '') : '');
+          (F.bank ? ' · ' + label('bank_side', F.bank) : ''), false, 'where') +
+      row('Location', F.lat != null ? F.lat.toFixed(6) + ', ' + F.lon.toFixed(6) + (F.acc != null ? ' ± ' + F.acc + ' m' : '') : '', false, 'where');
     if (F.phase === 'recon') {
-      html += row('Oil', F.oil ? label('oil_present', F.oil) : '', sk.oil) +
-        (F.oil === 'yes' ? row('How much', F.extent ? label('oil_extent', F.extent) : '', sk.extent) : '') +
-        row('Water', F.trend ? label('water_trend', F.trend) : '', sk.trend) +
-        row('Access', F.access ? label('access', F.access) : '', sk.access) +
-        row('Hazards', F.hazards.map(function (h) { return label('hazard', h); }).concat(F.hazardNote ? [F.hazardNote] : []).join(' · '), sk.hazards) +
-        row('Photos', String(F.photos.length), sk.photos) +
-        row('Priority', F.priority ? label('priority', F.priority) : '', sk.priority);
+      html += row('Oil', F.oil ? label('oil_present', F.oil) : '', sk.oil, 'oil') +
+        (F.oil === 'yes' ? row('How much', F.extent ? label('oil_extent', F.extent) : '', sk.extent, 'extent') : '') +
+        row('Water', F.trend ? label('water_trend', F.trend) : '', sk.trend, 'trend') +
+        row('Access', F.access ? label('access', F.access) : '', sk.access, 'access') +
+        row('Hazards', F.hazards.map(function (h) { return label('hazard', h); }).concat(F.hazardNote ? [F.hazardNote] : []).join(' · '), sk.hazards, 'hazards') +
+        row('Photos', String(F.photos.length), sk.photos, 'photos') +
+        row('Priority', F.priority ? label('priority', F.priority) : '', sk.priority, 'priority');
     } else if (F.phase === 'endpoint') {
       var pk = packet(), st = pkStr(pk), scr = screens();
       var crits = scr.filter(function (x) { return x.section === 'crit'; }), zs = scr.filter(function (x) { return x.section === 'rzone'; }), ps = scr.filter(function (x) { return x.section === 'rpit'; });
@@ -1528,31 +1585,53 @@
       var dec = F.decision ? label('endpoint_decision', F.decision) : '';
       if (F.decision === 'not_met') dec += [F.what_is_left, (F.followup_methods === null ? strMethods() : F.followup_methods).join(', '), F.priority && (label('priority', F.priority).split(':')[0] + ' priority')].filter(Boolean).map(function (t) { return ' · ' + t; }).join('');
       if (F.decision === 'another_look') dec += F.another_look_condition ? ' · ' + (F.another_look_condition === 'date' ? F.another_look_date || 'date not set' : label('another_look_condition', F.another_look_condition)) : '';
-      html += row('Against', st ? 'STR rev ' + st.str_revision + ': ' + ((st.fields || {}).recommended || []).join(', ') : 'no treatment recommendation on this phone') +
-        row('Water', [F.water_level && label('water_level', F.water_level).split(':')[0], F.water_trend && label('water_trend', F.water_trend)].filter(Boolean).join(' · '), sk.water_level && sk.water_trend) +
-        row('Criteria', answered.length ? answered.map(function (i) { return label('endpoint_answer', i.answer) + (i.answer === 'not_met' && i.bank_zone ? ' (' + label('bank_zone', i.bank_zone).toLowerCase() + ')' : i.answer === 'not_checked' && i.not_checked_reason ? ' (' + label('not_checked_reason', i.not_checked_reason).toLowerCase() + ')' : ''); }).join(' · ') + (answered.length < crits.length ? ' · ' + (crits.length - answered.length) + ' skipped' : '') : '', !answered.length && crits.length > 0) +
-        row('Zones', zs.map(function (x) { var zr = F.zone_reviews[x.zone.uuid]; return 'Zone ' + ((x.zone.fields || {}).zone_id || '') + ': ' + (zr && zr.result ? label('review_zone_result', zr.result) + (zr.thickness ? ', ' + label('thickness', zr.thickness).split(':')[0].toLowerCase() : '') : 'skipped'); }).concat(F.zones.map(function (z, i) { return 'New ' + itemTitle('zones', z, i).toLowerCase(); })).join(' | '), !zs.length && !F.zones.length) +
-        row('Pits', ps.map(function (x) { var mine = myPitFor(x.pit.uuid); return 'Pit ' + ((x.pit.fields || {}).pit_id || '') + ': ' + (mine ? 'dug again' + (mine.subsurface_character ? ', ' + label('subsurface_character', mine.subsurface_character).split(':')[0].toLowerCase() : '') : F.pit_again[x.pit.uuid] === 'no' ? 'not dug' : 'skipped'); }).concat(F.pits.filter(function (x) { return !x.review_of; }).map(function (x, i) { return 'New pit ' + (i + 1) + (x.pit_depth_cm != null ? ' · ' + x.pit_depth_cm + ' cm' : ''); })).join(' | '), !ps.length && !F.pits.length) +
-        row('Photos', String(F.photos.length), sk.photos) +
-        row('Decision', dec);
+      var critBtns = crits.map(function (x, n) {
+        var i = F.items[x.crit.criterion_id];
+        var a = i && i.answer ? label('endpoint_answer', i.answer) + (i.answer === 'not_met' && i.bank_zone ? ' (' + label('bank_zone', i.bank_zone).toLowerCase() + ')' : i.answer === 'not_checked' && i.not_checked_reason ? ' (' + label('not_checked_reason', i.not_checked_reason).toLowerCase() + ')' : '') : 'skipped';
+        return revBtn('data-jump', x.key, '<span class="rk">' + (n + 1) + '. ' + A.esc(short(x.crit.criterion, 48)) + '</span> ' + A.esc(a));
+      }).join('');
+      var zoneBtns = zs.map(function (x) { var zr = F.zone_reviews[x.zone.uuid]; return revBtn('data-jump', x.key, A.esc('Zone ' + ((x.zone.fields || {}).zone_id || '') + ': ' + (zr && zr.result ? label('review_zone_result', zr.result) + (zr.thickness ? ', ' + label('thickness', zr.thickness).split(':')[0].toLowerCase() : '') : 'skipped'))); }).join('') +
+        revItems('zones', idxsOf(F.zones), function (z, i) { return 'New ' + itemTitle('zones', z, i).toLowerCase(); });
+      var newPits = idxsOf(F.pits, function (x) { return !x.review_of; });
+      var pitBtns = ps.map(function (x) { var mine = myPitFor(x.pit.uuid); return revBtn('data-jump', x.key, A.esc('Pit ' + ((x.pit.fields || {}).pit_id || '') + ': ' + (mine ? 'dug again' + (mine.subsurface_character ? ', ' + label('subsurface_character', mine.subsurface_character).split(':')[0].toLowerCase() : '') : F.pit_again[x.pit.uuid] === 'no' ? 'not dug' : 'skipped'))); }).join('') +
+        revItems('pits', newPits, function (x, i) { return 'New pit ' + (newPits.indexOf(i) + 1) + (x.pit_depth_cm != null ? ' · ' + x.pit_depth_cm + ' cm' : ''); });
+      html += row('Against', st ? 'STR rev ' + st.str_revision + ': ' + ((st.fields || {}).recommended || []).join(', ') : 'no treatment recommendation on this phone', false, 'recommended') +
+        row('Water', [F.water_level && label('water_level', F.water_level).split(':')[0], F.water_trend && label('water_trend', F.water_trend)].filter(Boolean).join(' · '), sk.water_level && sk.water_trend, 'water_level') +
+        row('Criteria', '', !answered.length && crits.length > 0, crits.length ? crits[0].key : '', critBtns) +
+        row('Zones', '', !zs.length && !F.zones.length, 'new_zones', zoneBtns) +
+        row('Pits', '', !ps.length && !F.pits.length, 'new_pits', pitBtns) +
+        row('Photos', String(F.photos.length), sk.photos, 'photos') +
+        row('Decision', dec, false, 'decision');
     } else {
-      html += row('Survey', [F.survey_kind && label('survey_kind', F.survey_kind), F.water_body && label('water_body', F.water_body)].filter(Boolean).join(' · '), sk.survey_kind && sk.water_body) +
-        row('Water', [F.water_level && label('water_level', F.water_level), F.water_trend && label('water_trend', F.water_trend)].filter(Boolean).join(' · '), sk.water_level && sk.water_trend) +
-        row('Surveyed', F.whole_segment === 'yes' ? 'Whole segment' : (F.length_surveyed_m ? F.length_surveyed_m + ' m' : ''), sk.extent) +
-        row('Bank', [F.bank_type_primary && shoreLabel(F.bank_type_primary), F.overbank_type && ('above: ' + label('overbank_type', F.overbank_type))].filter(Boolean).join(' · '), sk.bank_type) +
-        row('Oiled types', F.bank_types_oiled.map(shoreLabel).join(' · '), sk.bank_oiled) +
-        row('Access', [F.backshore_access && ('land side ' + F.backshore_access), F.alongshore_access && label('alongshore_access', F.alongshore_access), F.staging_suitable && ('staging ' + F.staging_suitable), F.current_dominated === 'yes' && 'strong current'].filter(Boolean).join(' · ')) +
-        row('Hazards', F.hazards.map(function (h) { return label('hazard', h); }).concat(F.hazard_note ? [F.hazard_note] : []).join(' · '), sk.hazards) +
-        row('Zones', F.zones.length ? F.zones.map(function (z, i) { return itemTitle('zones', z, i); }).join(' | ') : '', sk.zones) +
-        row('Pits', F.pits.length ? F.pits.map(function (p, i) { return itemTitle('pits', p, i); }).join(' | ') : F.no_pits_dug === 'yes' ? 'None dug' : '', sk.pits && F.no_pits_dug !== 'yes') +
-        row('Photos', String(F.photos.length), sk.photos) +
-        row('Wildlife', F.wildlife.map(function (w) { return label('wildlife', w); }).join(' · ') + (F.wildlife_oiled === 'yes' ? ' · OILED' : ''), sk.wildlife) +
-        row('Issues', F.issues.map(function (w) { return label('issues', w); }).join(' · '), sk.issues) +
-        row('Oil type', F.oil_category ? label('oil_category', F.oil_category) : '', sk.oil_category) +
-        row('Recommend', F.str.recommended.join(' · ') + (F.str.rationale ? ' · ' + F.str.rationale : ''), sk.str);
+      html += row('Survey', [F.survey_kind && label('survey_kind', F.survey_kind), F.water_body && label('water_body', F.water_body)].filter(Boolean).join(' · '), sk.survey_kind && sk.water_body, 'survey_kind') +
+        row('Water', [F.water_level && label('water_level', F.water_level), F.water_trend && label('water_trend', F.water_trend)].filter(Boolean).join(' · '), sk.water_level && sk.water_trend, 'water_level') +
+        row('Surveyed', F.whole_segment === 'yes' ? 'Whole segment' : (F.length_surveyed_m ? F.length_surveyed_m + ' m' : ''), sk.extent, 'extent') +
+        row('Bank', [F.bank_type_primary && shoreLabel(F.bank_type_primary), F.overbank_type && ('above: ' + label('overbank_type', F.overbank_type))].filter(Boolean).join(' · '), sk.bank_type, 'bank_type') +
+        row('Oiled types', F.bank_types_oiled.map(shoreLabel).join(' · '), sk.bank_oiled, 'bank_oiled') +
+        row('Access', [F.backshore_access && ('land side ' + F.backshore_access), F.alongshore_access && label('alongshore_access', F.alongshore_access), F.staging_suitable && ('staging ' + F.staging_suitable), F.current_dominated === 'yes' && 'strong current'].filter(Boolean).join(' · '), false, 'backshore_access') +
+        row('Hazards', F.hazards.map(function (h) { return label('hazard', h); }).concat(F.hazard_note ? [F.hazard_note] : []).join(' · '), sk.hazards, 'hazards') +
+        row('Zones', '', sk.zones && !F.zones.length, 'zones', revItems('zones', idxsOf(F.zones))) +
+        row('Pits', F.pits.length ? '' : F.no_pits_dug === 'yes' ? 'None dug' : '', sk.pits && F.no_pits_dug !== 'yes' && !F.pits.length, 'pits', revItems('pits', idxsOf(F.pits))) +
+        row('Photos', String(F.photos.length), sk.photos, 'photos') +
+        row('Wildlife', F.wildlife.map(function (w) { return label('wildlife', w); }).join(' · ') + (F.wildlife_oiled === 'yes' ? ' · OILED' : ''), sk.wildlife, 'wildlife') +
+        row('Issues', F.issues.map(function (w) { return label('issues', w); }).join(' · '), sk.issues, 'issues') +
+        row('Oil type', F.oil_category ? label('oil_category', F.oil_category) : '', sk.oil_category, 'oil_category') +
+        row('Recommend', F.str.recommended.join(' · ') + (F.str.rationale ? ' · ' + F.str.rationale : ''), sk.str, 'str');
     }
-    html += row('Notes', F.notes, sk.notes) + row('Who', [F.name, F.team, F.org].filter(Boolean).join(' · '));
+    html += row('Notes', F.notes, sk.notes, 'notes') + row('Who', [F.name, F.team, F.org].filter(Boolean).join(' · '), false, 'notes');
     $('scReview').innerHTML = html;
+  }
+  /** A tap on 'Check and save': a zone / pit title opens its steps here; a step or a line opens that question. */
+  function onReviewTap(e) {
+    if (!F || F.sub || cur().key !== 'review') return;
+    var t = e.target.closest('[data-istep]');
+    if (t) { var p = t.dataset.istep.split(':'); openItem(p[0], Number(p[1]), Number(p[2]), true); return; }   // closing it lands back here (F.i)
+    t = e.target.closest('[data-item]');
+    if (t) { F._revOpen = F._revOpen === t.dataset.item ? '' : t.dataset.item; renderReview(); return; }
+    t = e.target.closest('[data-jump]'); if (!t) return;
+    var k = screens().map(function (x) { return x.key; }).indexOf(t.dataset.jump);
+    if (k < 0) return;
+    F._fromReview = true; go(k);
   }
   function save() {
     try { saveInner(); } catch (e) { saving = false; A.busy($('scSave'), false); A.toast('Could not save: ' + (e && e.message ? e.message : e), 8000); }
@@ -1620,6 +1699,7 @@
     [].forEach.call(document.querySelectorAll('.sstep'), function (el) { el.classList.toggle('active', el.dataset.skey === 'done'); });
     ['scBack', 'scSkip', 'scNext', 'scSave'].forEach(function (k) { $(k).classList.add('hidden'); });
     $('scProg').style.width = '100%';
+    lastGo = Date.now();   // a second tap on Save must not land on 'New record'
     renderDone();
     window.scrollTo(0, 0);
   }
@@ -1630,7 +1710,9 @@
       var st = !r ? '' : r.status === 'sent' ? 'Uploaded' + (r.photos_failed ? ', ' + r.photos_failed + ' photo(s) failed' : '') + '.'
         : r.status === 'needs_pin' ? 'Waiting for the incident PIN (enter it at the top of this tab).'
         : r.status === 'failed' ? 'Could not upload: ' + (r.last_error || '') + ' See "Saved" at the top.'
-        : navigator.onLine ? 'Uploading now…' + (r.submitted ? ' record is up, photos sending.' : '') : 'No signal: it uploads by itself when you are back in coverage.';
+        : !navigator.onLine ? 'No signal: it uploads by itself when you are back in coverage.'
+        : r.last_error && r.last_error !== 'No signal' ? (r.submitted ? 'Record is up; a photo upload failed, retrying by itself…' : 'Upload failed, retrying by itself…')
+        : 'Uploading now…' + (r.submitted ? ' record is up, photos sending.' : '');
       $('scDoneSub').textContent = st;
     });
   }
@@ -1719,7 +1801,8 @@
         var st = r.status === 'sent' ? '<span class="s green">Uploaded' + (r.photos_failed ? ' · ' + r.photos_failed + ' photo(s) failed' : '') + '</span>'
           : r.status === 'needs_pin' ? '<span class="s red">Waiting for the incident PIN</span>'
           : r.status === 'failed' ? '<span class="s red">' + A.esc(r.last_error || 'Could not upload') + '</span>'
-          : '<span class="s amber">' + (r.submitted ? 'Record uploaded · photos sending' : 'Waiting to upload') + (r.last_error ? ' (' + A.esc(r.last_error) + ')' : '') + '</span>';
+          : '<span class="s amber">' + (r.submitted ? 'Record uploaded · photos sending' : navigator.onLine ? 'Uploading' : 'Waiting for signal') +
+            (navigator.onLine && r.last_error && r.last_error !== 'No signal' ? ' · failed (' + A.esc(r.last_error) + '), retrying' : '') + '</span>';
         return '<div class="item"><div class="t">' + A.esc(A.recordTitle(r)) + '</div><div>' + new Date(r.created_at).toLocaleString() +
           ' · ' + A.esc(r.incident ? r.incident.project_key : '') + (r.photo_count ? ' · ' + r.photo_count + ' photo(s)' : '') + '</div><div>' + st + '</div></div>';
       }).join('') : '<div class="hint">Nothing yet.</div>';
@@ -2108,11 +2191,10 @@
     $('scEndGps').addEventListener('click', function () { locate('scEndGps', function (la, lo) { F.end_lat = la; F.end_lon = lo; $('scEndGps').textContent = '📍 End marked ✓'; renderExtent(); }); });
     $('scItemsAdd').addEventListener('click', function () { openItem(cur().items, null); });
     $('scItemsNone').addEventListener('click', function (e) {   // C3: 'No pits dug' is an answer, not a skip
-      if (!e.target.closest('.tile') || Date.now() - lastGo < 300) return;
+      if (!e.target.closest('.tile') || tapGuarded()) return;
       F.no_pits_dug = F.no_pits_dug === 'yes' ? '' : 'yes';
       if (F.no_pits_dug) delete F.skipped.pits;
       renderItems(cur());
-      if (F.no_pits_dug) advanceSoon();
     });
     $('scZSame').addEventListener('click', function () {   // B1: the zone / pit at the survey's own point
       if (F.lat == null || !F.sub) return;
@@ -2163,7 +2245,7 @@
     $('scSegAll').addEventListener('click', function () { F._allSegs = !F._allSegs; renderSegments(); });
     $('scEpFilter').addEventListener('click', function (e) {
       var b = e.target.closest('[data-ep]'); if (!b || !F) return;
-      F._epFilter = b.dataset.ep; F._segDecided = F._segDecided || !!F.segment;
+      F._epFilter = b.dataset.ep; F._epFilterPicked = true; F._segDecided = F._segDecided || !!F.segment;
       autoPickSegment();   // no-op once decided; otherwise the 'nearest' message follows the new pool (P4-03)
       renderSegments();
     });
@@ -2194,6 +2276,13 @@
       if (!F.sub && cur().section === 'where') { renderPacketBar(); autoPickSegment(); renderSegments(); }
       else if (!F.sub && cur().section === 'recommended') render();
     });
+    $('scReview').addEventListener('click', onReviewTap);
+    // QA run 4 tap guard (see TAP_GUARD_MS): capture phase, so no tile / nav handler ever sees a tap in the guard window
+    document.addEventListener('click', function (e) {
+      if (!tapGuarded() || !e.target || !e.target.closest) return;
+      if (!e.target.closest('main .snav .btn, main .sstep.active .tile, main .sstep.active .ritem, main .sstep.active .rj, #scCritCam, #scRZCam, #scItemsAdd, #scItemRemove')) return;
+      e.stopPropagation(); e.preventDefault();
+    }, true);
     $('scNext').addEventListener('click', next);
     $('scSkip').addEventListener('click', skip);
     $('scBack').addEventListener('click', prev);
