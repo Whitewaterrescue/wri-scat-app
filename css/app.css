@@ -391,3 +391,19 @@ input.bad { border-color: #f0a500; }
 /* QA mode (?api=<QA backend>): unmistakable on every screen */
 .qabanner { position: sticky; top: 0; z-index: 2000; background: #b00020; color: #fff; text-align: center; font-size: 14px; padding: 6px 12px; }
 .qabanner b { letter-spacing: .06em; margin-right: 6px; }
+
+/* ---- QA run 3 (2026-12-01) ---- */
+/* B3: what to do when GPS fails / while it looks, right under the button (not a toast over the controls) */
+.gpsmsg { background: var(--panel); border: 1.5px solid var(--amber); border-radius: 8px; padding: 9px 12px; margin: 0 0 8px; font-size: 15px; line-height: 1.4; }
+.gpsmsg small { color: var(--muted); }
+.gpsmsg .link { margin-left: 6px; font-weight: 700; }
+/* D4: the coordinates line keeps its height, so the fix arriving does not push the page under the finger */
+.coords { min-height: 1.4em; }
+/* C1: helper line under a NOAA option (e.g. Film: use for sheen) */
+.tile small.tilehint { display: block; margin-top: 4px; font-style: italic; opacity: .85; }
+/* A2: carry on with an unfinished record */
+#scDraftBox { margin: 0 0 12px; border-color: var(--amber); }
+.draftbtns { display: flex; gap: 8px; margin-top: 10px; }
+.draftbtns .btn { flex: 1; }
+/* B1: the map moved into the zone / pit / survey-end steps on phones */
+.mapslot .map-wrap { margin-top: 8px; }

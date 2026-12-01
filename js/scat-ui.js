@@ -3,7 +3,7 @@
  * Screens in the spirit of Esri QuickCapture: one question per screen, big colour tiles, a
  * single-choice tap answers and moves on, no dropdowns, typing only for notes, an unlisted
  * segment ID, and name / team / organisation (remembered). Every screen has Skip except the
- * ones that catalogue the record (segment or location; a zone's bank and start point).
+ * ones that catalogue the record (segment or location; a zone's bank -- never a GPS point, QA run 3 B1).
  * Skipped screens are recorded as skipped (fields.skipped), not as empty.
  *
  * Phases: 'recon' (a triage stop), 'survey' (the SOS survey) and 'endpoint' (the Endpoint
@@ -29,6 +29,8 @@
   var A, $, S;
   var cfg = null, F = null, advancing = null;
   var PHASE_KEY = 'wri_scat_phase', STICKY_KEY = 'wri_scat_sticky';
+  // D5: the 'placeholder' tag on endpoint criteria is for data managers (?role=manager) only -- crews doubted the whole checklist
+  var MANAGER = /[?&]role=manager(&|$)/.test(location.search);
   // Drone SCAT (Caleb 2026-11-24): ?drone=1 = this page sits beside the WRI drone live stream (drone.html).
   // The map stays up on every step, the incident's drones are drawn on it, and surveys default to 'Drone'.
   var DRONE = /[?&]drone=1(&|$)/.test(location.search) && window.parent !== window;
@@ -41,7 +43,7 @@
   // ---------- hallways ----------
   var RECON = [
     { key: 'where', section: 'where', required: true },
-    { key: 'oil', section: 'tiles', q: 'Is there oil on the bank?', list: 'oil_present', field: 'oil', single: true, required: true, tones: { yes: 'red', no: 'green', unsure: 'amber' } },
+    { key: 'oil', section: 'tiles', q: 'Is there oil on the bank?', list: 'oil_present', field: 'oil', single: true, required: true, tones: { yes: 'red', no: 'green', unsure: 'amber', sheen: 'blue' } },   // 'sheen' (sheen on the water only, QA run 3 C1) = like 'unsure': no 'how much of the bank'
     { key: 'extent', section: 'tiles', q: 'How much of the bank has oil on it?', list: 'oil_extent', field: 'extent', single: true,
       tones: { trace: 'green', sporadic: 'amber', patchy: 'amber', broken: 'orange', continuous: 'red' }, when: function (d) { return d.oil === 'yes'; } },   // QA 2026-11-30: 'not sure / could not get close' can't say how much
     { key: 'trend', section: 'tiles', q: 'Water level right now?', sub: 'Compared with an hour ago.', list: 'water_trend', field: 'trend', single: true, tones: { rising: 'amber', steady: 'blue', falling: 'blue' } },
@@ -88,7 +90,7 @@
     { key: 'wildlife', section: 'tiles', q: 'Wildlife seen?', sub: 'Tap all that apply.', list: 'wildlife', field: 'wildlife', multi: true, selTone: 'blue' },
     { key: 'wildlife_oiled', section: 'tiles', q: 'Any of it oiled?', opts: YN, tones: YN_BAD, field: 'wildlife_oiled', single: true, when: function (d) { return d.wildlife.length > 0 && d.wildlife.indexOf('none') < 0; } },
     { key: 'issues', section: 'tiles', q: 'Anything a cleanup must respect here?', sub: 'Tap all that apply.', list: 'issues', field: 'issues', multi: true, selTone: 'amber' },
-    { key: 'oil_category', section: 'tiles', q: 'What kind of oil is it?', list: 'oil_category', field: 'oil_category', single: true, sticky: true, tones: { I: 'amber', II: 'amber', III: 'orange', IV: 'red', V: 'red' } },
+    { key: 'oil_category', section: 'tiles', q: 'What kind of oil is it?', list: 'oil_category', field: 'oil_category', single: true, tones: { I: 'amber', II: 'amber', III: 'orange', IV: 'red', V: 'red' } },
     { key: 'containment', section: 'tiles', q: 'Is there containment downstream of this segment?', opts: YN, tones: { yes: 'green', no: 'amber' }, field: 'containment', single: true, when: flowing },
     { key: 'str', section: 'str', required: true },   // Caleb 2026-11-20: Ops gets these methods -- no empty STR
     { key: 'notes', section: 'notes' },
@@ -97,7 +99,7 @@
   var ZONE = [
     { key: 'bank_side', section: 'tiles', q: 'Which bank?', sub: 'Facing downstream.', list: 'bank_side', field: 'bank_side', single: true, required: true, when: flowing },
     { key: 'bank_zone', section: 'tiles', q: 'Where on the bank?', list: 'bank_zone', field: 'bank_zone', single: true, required: true },
-    { key: 'start', section: 'zonegps', required: true },
+    { key: 'start', section: 'zonegps' },   // QA run 3 B1: never blocked on GPS -- map tap, 'same as my survey point', or none (the segment places it)
     { key: 'substrate', section: 'tiles', q: 'What is the oil on?', shore: true, field: 'substrate_type', single: true },
     { key: 'oil_on', section: 'tiles', q: 'Ground, plants, or both?', list: 'oil_on', field: 'oil_on', single: true },
     { key: 'length', section: 'tiles', q: 'How long is the oiled zone?', preset: [5, 10, 25, 50, 100, 250], unit: 'm', field: 'length_m' },
@@ -118,7 +120,7 @@
   var PIT = [
     { key: 'zone_ref', section: 'tiles', q: 'Which zone is this pit in?', dyn: function () { return [{ code: 'none', label: 'Not in a zone' }].concat(F.zones.map(function (z, i) { return { code: zoneId(i), label: 'Zone ' + zoneId(i) + (z.bank_zone ? ': ' + label('bank_zone', z.bank_zone) : '') }; })); }, field: 'zone_ref', single: true },
     { key: 'bank_zone', section: 'tiles', q: 'Where on the bank?', list: 'bank_zone', field: 'bank_zone', single: true, required: true },
-    { key: 'loc', section: 'zonegps', required: true },
+    { key: 'loc', section: 'zonegps' },
     { key: 'substrate', section: 'tiles', q: 'What is the surface made of?', shore: true, field: 'substrate_surface', single: true },
     { key: 'depth', section: 'tiles', q: 'How deep did you dig?', preset: [10, 20, 30, 50, 80], unit: 'cm', field: 'pit_depth_cm' },
     { key: 'top', section: 'tiles', q: 'Oil starts how far down?', preset: [0, 5, 10, 20, 30], unit: 'cm', field: 'oiled_top_cm' },
@@ -191,7 +193,7 @@
   function fresh() {
     var st = sticky();
     var f = { i: 0, sub: null, segment: '', segmentLabel: '', bank: '', lat: null, lon: null, acc: null, captured: Date.now(), photos: [], skipped: {},
-              no_segment_reason: '',
+              no_segment_reason: '', _noSegNote: '', rid: A.uuid(),   // rid = the record's id from the start, so a saved record's draft is recognisable (A2)
               team: A.lsGet('wri_scat_team') || '', name: A.lsGet('wri_scat_name') || '', org: A.lsGet('wri_scat_org') || '', notes: '' };
     var p = F ? F.phase : phase();   // '' until the phone has chosen: the chooser screen shows
     if (p === 'recon') {
@@ -207,9 +209,11 @@
         bank_type_primary: '', bank_types_oiled: [], overbank_type: '', overbank_slope: '', wetland_setting: '', wetland_type: '', dominant_vegetation: '',
         channel_width_class: '', water_depth_class: '', channel_form: [], river_form: '', valley_form: '',
         oiled_debris: '', debris_types: [], backshore_access: '', alongshore_access: '', staging_suitable: '', current_dominated: '', surface_bearing: [],
-        hazards: [], hazard_note: '', zones: [], pits: [], wildlife: [], wildlife_oiled: '', issues: [], oil_category: '', containment: '',
+        hazards: [], hazard_note: '', zones: [], pits: [], no_pits_dug: '', wildlife: [], wildlife_oiled: '', issues: [], oil_category: '', containment: '',
         str: { recommended: [], rationale: '' } });
-      Object.keys(st).forEach(function (k) { if (k in f) f[k] = st[k]; });
+      // oil type is remembered per incident (D1), not across incidents: older phones may still hold it in the sticky set
+      Object.keys(st).forEach(function (k) { if (k in f && k !== 'oil_category') f[k] = st[k]; });
+      if (!f.team_id && f.team) f.team_id = f.team;   // D2: the team this phone last used
       if (DRONE) f.survey_method = ['uav'];   // watching the drone feed; the sticky choice is left alone
     }
     return f;
@@ -245,24 +249,29 @@
   }
 
   // ---------- tiles ----------
-  function tiles(el, items, picked, multi, tones, selTone) {
+  // helper lines under single options; label and code stay NOAA's (QA run 3 C1: Film is where sheen goes)
+  var TILE_HINTS = { thickness: { film: 'Use for sheen; describe it in the zone note.' } };
+  function tiles(el, items, picked, multi, tones, selTone, hints) {
     el.innerHTML = items.length ? items.map(function (o) {
       var on = multi ? (picked || []).indexOf(o.code) >= 0 : String(picked) === o.code && picked !== '' && picked != null;
       var tone = (tones && tones[o.code]) || (on && selTone) || '';
       var parts = String(o.label).split(/:\s*/);
       var text = parts.length > 1 ? A.esc(parts[0]) + '<small>' + A.esc(parts.slice(1).join(': ')) + '</small>' : A.esc(o.label);
+      if (hints && hints[o.code]) text += '<small class="tilehint">' + A.esc(hints[o.code]) + '</small>';
       return '<button type="button" class="tile' + (tone ? ' t-' + tone : '') + (on ? ' sel' : '') + '" data-code="' + A.esc(o.code) + '">' +
         '<span>' + text + '</span>' + (on ? '<span class="ck">✓</span>' : '') + '</button>';
     }).join('') : '<div class="hint">Lists not loaded yet: open this tab once with signal.</div>';
   }
   function renderTileScreen(s) {
     var d = data(), mapNote = !F.sub && MAP_PREFILL[s.field] ? prefillFromMap(s.field) : '';
-    var v = d[s.field];
+    var v = d[s.field], pre = d._pre && d._pre[s.field];
+    // pre-filled from an earlier answer / the segment / this phone (D1, D8): say so while the answer is still the pre-fill
+    var preNote = pre && String(pre.v) === String(v) ? 'Pre-filled from ' + pre.why + '. Tap a different answer if it’s wrong.' : '';
     $('scTileQ').innerHTML = A.esc(s.q) + (s.sub ? '<small>' + A.esc(s.sub) + '</small>' : '') +
-      (mapNote ? '<small class="map-prefill">' + A.esc(mapNote) + '</small>' : '');
+      (mapNote ? '<small class="map-prefill">' + A.esc(mapNote) + '</small>' : '') + (preNote ? '<small class="map-prefill">' + A.esc(preNote) + '</small>' : '');
     // QA 2026-11-30: 'Other…' empties the value, so an empty value must still show the number box while Other is open
     var picked = s.preset ? (v == null || v === '' ? (otherOpen === s.key ? '__other' : '') : (s.preset.indexOf(Number(v)) >= 0 ? String(v) : '__other')) : v;
-    tiles($('scTiles'), optsFor(s), picked, !!s.multi, s.tones, s.selTone);
+    tiles($('scTiles'), optsFor(s), picked, !!s.multi, s.tones, s.selTone, TILE_HINTS[s.list]);
     var other = !!s.preset && picked === '__other';
     $('scTileNumBox').classList.toggle('hidden', !other);
     if (other) { $('scTileNum').value = v == null ? '' : v; $('scTileUnit').textContent = s.unit; }
@@ -312,13 +321,24 @@
       if (code === '__other') { otherOpen = s.key; d[s.field] = d[s.field] != null && s.preset.indexOf(Number(d[s.field])) < 0 ? d[s.field] : ''; renderTileScreen(s); $('scTileNum').focus(); return; }
       otherOpen = ''; d[s.field] = Number(code);
     } else d[s.field] = code;
-    if (s.key === 'oil' && code === 'no') d.extent = '';
+    if (s.key === 'oil' && code !== 'yes') d.extent = '';
+    if (F.sub && F.sub.items === 'pits' && s.key === 'zone_ref') {   // D8: a pit in a zone is where that zone is on the bank
+      var zi = F.zones.map(function (z, i) { return zoneId(i); }).indexOf(code), zb = zi >= 0 ? F.zones[zi].bank_zone : '';
+      d._pre = d._pre || {};
+      if (zb && (!d.bank_zone || (d._pre.bank_zone && d._pre.bank_zone.v === d.bank_zone))) { d.bank_zone = zb; d._pre.bank_zone = { v: zb, why: 'zone ' + code }; }
+    }   // 'how much of the bank' is only asked for 'yes' (not unsure / sheen on the water)
     delete (F.sub ? F.sub.skipped : F.skipped)[s.key];
     renderTileScreen(s);
     if ($('scNext').textContent === 'Tap an answer') $('scNext').textContent = 'Next';   // answered: don't nag during the auto-advance pause (P4-04)
     clearTimeout(advancing);
-    advancing = setTimeout(function () { go(idx() + 1); }, 180);
+    advancing = setTimeout(function () { go(idx() + 1); }, ADVANCE_MS);
   }
+  // D4: one rule everywhere -- a single-choice answer with no follow-up moves on after a short pause, long
+  // enough to see the highlighted tile (a gloved mis-tap is visible); answers that open follow-up fields stay.
+  var ADVANCE_MS = 350;
+  function advanceSoon() { clearTimeout(advancing); advancing = setTimeout(function () { go(idx() + 1); }, ADVANCE_MS); }
+  /** Scroll a just-opened follow-up block into view so the answer visibly 'took' (D4). */
+  function showFollowUp(id) { var el = $(id); if (el && !el.classList.contains('hidden')) setTimeout(function () { try { el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {} }, 60); }
 
   // ---------- where ----------
   function segments() { return (cfg && cfg.segments) || []; }
@@ -339,18 +359,19 @@
   function renderSegments() {
     var sub = $('scSegSub');   // only claim 'picked for you' when the auto-pick actually picked (QA P2-04)
     if (sub) sub.textContent = F && F._segAuto && F.segment ? 'Picked for you from your point (nearest); tap another here or on the map to change it.' : 'Tap your segment here or on the map.';
-    var q = $('scSegSearch').value.trim().toLowerCase();
+    var qRaw = $('scSegSearch').value.trim().toLowerCase(), q = segNorm(qRaw);
     var all = incidentSegs();
     var ep = F.phase === 'endpoint' && window.ScatPacket, mode = ep ? epFilter() : '', ready = ep ? epReadySet() : {};
     if (ep && mode !== 'all') {   // ready = Ops finished treating (status 'treated'); surveyed = a survey or an STR on this phone
       var ids = mode === 'ready' ? Object.keys(ready) : ScatPacket.reviewableIds(), have = {};
       all.forEach(function (s) { have[s.segment_id] = 1; });
       all = all.filter(function (s) { return ids.indexOf(s.segment_id) >= 0; })
-        .concat(ids.filter(function (id) { return !have[id]; }).map(function (id) { return { segment_id: id, label: '', lat: null, lon: null }; }));
+        .concat(ids.filter(function (id) { return !have[id]; }).map(function (id) { return { segment_id: id, name: segName(id), label: '', lat: null, lon: null }; }));   // A8: the short name when any list knows it
     }
     if (ep) renderEpFilter();
     if (ep && F.lat == null) all.sort(function (a, b) { return a.segment_id.localeCompare(b.segment_id); });   // no fix yet: by id
-    var hits = q ? all.filter(function (s) { return (s.segment_id + ' ' + (s.name || '') + ' ' + (s.label || '')).toLowerCase().indexOf(q) >= 0; }) : all.slice();
+    // B2: the landmark text ('29 Road bridge, 0.1 mi upstream') is searchable too; 'rd' finds 'road'
+    var hits = q ? all.filter(function (s) { return segNorm(s.segment_id + ' ' + (s.name || '') + ' ' + (s.label || '') + ' ' + (s.near || '')).indexOf(q) >= 0; }) : all.slice();
     // nearest first when the phone has a fix and the segments carry a point (Caleb's layer, or lat/lon in the tab)
     if (F.lat != null) {
       // distance to the LINE, same as the 'Closest segment' card (QA 2026-11-30: the midpoint put a segment you stand on 250 m away)
@@ -362,22 +383,23 @@
     $('scSegList').innerHTML = hits.map(function (s) {
       var on = s.segment_id === F.segment;
       var far = s._d != null && F.lat != null ? (s._d < 950 ? Math.round(s._d / 10) * 10 + ' m away' : (s._d / 1000).toFixed(1) + ' km away') : '';
-      var sub = ep ? [epSegSub(s.segment_id), far].filter(Boolean).join(' · ') : [s.label || '', far].filter(Boolean).join(' · ');
+      var sub = ep ? [s.near || '', epSegSub(s.segment_id), far].filter(Boolean).join(' · ') : [s.near || '', s.label || '', far].filter(Boolean).join(' · ');
       return '<button type="button" class="tile seg' + (on ? ' sel' : '') + (ep && ready[s.segment_id] ? ' epready' : '') + '" data-id="' + A.esc(s.segment_id) + '"><span>' +
         (ep && ready[s.segment_id] ? '<em class="eptag">Ready for endpoint review</em>' : '') + A.esc(s.name || s.segment_id) +
         '<small>' + A.esc(sub) + '</small></span>' + (on ? '<span class="ck">✓</span>' : '') + '</button>';
-    }).join('') || (all.length ? '<div class="hint">No segment matches. Keep typing, or use what you typed.</div>'
+    }).join('') || (all.length ? '<div class="hint">No segment matches. Try a road or bridge name, or tap your spot on the map.</div>'
                    : ep && mode === 'ready' ? '<div class="hint">Nothing is ready for review yet: no segment is marked treated. Pick Surveyed or All above to review anyway.</div>'
                    : ep && !F._allSegs ? '<div class="hint">No surveyed segments on this phone yet. Pull the packet above, or show all segments.</div>'
                                 : '<div class="hint">No segment list yet: open this tab once with signal, or type the segment ID.</div>');
     $('scSegAll').classList.add('hidden');   // the Endpoint filter chips replace it
     drawSegLines();   // the map colours follow the endpoint filter
     $('scSegAll').textContent = F._allSegs ? 'Show only surveyed segments' : 'Show all segments';
-    $('scSegTyped').classList.toggle('hidden', !q || hits.some(function (s) { return s.segment_id.toLowerCase() === q; }));
+    $('scSegTyped').classList.toggle('hidden', !q || !!ep || hits.some(function (s) { return s.segment_id.toLowerCase() === qRaw || String(s.name || '').toLowerCase() === qRaw; }));
     $('scSegPicked').classList.toggle('hidden', !F.segment || hits.some(function (s) { return s.segment_id === F.segment; }));
     $('scSegPicked').innerHTML = F.segment ? 'Segment <b>' + A.esc(segName(F.segment)) + '</b>' + (F.segmentLabel ? ' · ' + A.esc(F.segmentLabel) : '') +
       ' <button class="link" type="button" id="scSegClear">change</button>' : '';
   }
+  function segNorm(t) { return String(t || '').toLowerCase().replace(/\brd\b\.?/g, 'road').replace(/\s+/g, ' ').trim(); }
   /** Picker subtext in the Endpoint phase: status, when surveyed, the STR revision, the last review. */
   function epSegSub(id) {
     var pk = ScatPacket.segment(id), st = ScatPacket.status(id), b = pkBasis(pk), parts = [];
@@ -434,6 +456,19 @@
     renderWhere();
     if (F.segment) setTimeout(function () { zoomToSeg(F.segment); }, 80);
   }
+  /** A tap on a segment line: that segment, no toggling, no zoom (the map must not jump under the finger). */
+  function mapPickSegment(id) {
+    var s = segments().filter(function (x) { return x.segment_id === id; })[0];
+    F._segAuto = false; F._segDecided = true;
+    F.segment = id; F.segmentLabel = s ? (s.label || '') : '';
+    if (s && s.bank && (!F.bank || F._bankAuto)) { F.bank = s.bank; F._bankAuto = true; }
+    $('scSegSearch').value = '';
+    renderWhere();
+    var el = $('scSegAsk'); el.classList.remove('hidden'); el.classList.add('ok');
+    el.innerHTML = '✓ Segment <b>' + A.esc(segName(id)) + '</b> picked on the map' + (s && s.near ? ' <small>(' + A.esc(s.near) + ')</small>' : '') +
+      '. <button class="link" type="button" data-ans="no">change</button>';
+    highlightPicked();
+  }
   // ---------- nearest segment from the dropped point (WRI fork 2026-11-17, Caleb) ----------
   // A point dropped by GPS, map tap or typed coordinates picks the closest segment line within
   // SEG_AUTO_M and asks "is this the segment you are on?". It keeps re-picking as the point moves
@@ -465,14 +500,14 @@
     return best;
   }
   function autoPickSegment() {
-    if (F.lat == null || F._segDecided) return;
+    if (F.lat == null || F._segDecided || F.no_segment_reason) return;   // A3: a stated 'not on a mapped segment' stands
     var n = nearestSegment(F.lat, F.lon);
     if (n && n.d <= SEG_AUTO_M) {
       var s = n.seg;
       F.segment = s.segment_id; F.segmentLabel = s.label || ''; F._segAuto = true;
       if (s.bank && (!F.bank || F._bankAuto)) { F.bank = s.bank; F._bankAuto = true; }
       showSegAsk('<b>Closest segment: ' + A.esc(s.name || s.segment_id) + '</b> &middot; ' + Math.round(n.d) + ' m from your point' +
-        (s.label ? '<br><small>' + A.esc(s.label) + '</small>' : '') + '<br>Is this the segment you are on?', true);
+        (s.near || s.label ? '<br><small>' + A.esc([s.near, s.label].filter(Boolean).join(' · ')) + '</small>' : '') + '<br>Is this the segment you are on?', true);
       setTimeout(function () { zoomToSeg(s.segment_id); highlightPicked(); }, 60);
     } else {
       if (F._segAuto) { F.segment = ''; F.segmentLabel = ''; F._segAuto = false; }
@@ -511,14 +546,14 @@
     [].forEach.call($('scNoSegReasons').children, function (b) { b.classList.toggle('on', b.dataset.r === base); });
   }
   function setNoSegReason(base) {
-    var note = ($('scNoSegNote').value || '').trim();
+    var note = String(F._noSegNote || '').trim();   // A3: the note lives on the record, not only in the box
     F.no_segment_reason = base ? base + (note ? ' \u2014 ' + note : '') : '';
     if (base) {   // a stated reason replaces any (suggested) segment
       F.segment = ''; F.segmentLabel = ''; F._segAuto = false; F._segDecided = true; hideSegAsk();
       if (F._bankAuto) { F.bank = ''; F._bankAuto = false; }
     }
   }
-  function clearNoSeg() { F.no_segment_reason = ''; F._noSegOpen = false; var n = $('scNoSegNote'); if (n) n.value = ''; }
+  function clearNoSeg() { F.no_segment_reason = ''; F._noSegNote = ''; F._noSegOpen = false; var n = $('scNoSegNote'); if (n) n.value = ''; }
   /** Readable name (YEL-7.0-LB-A) for a segment key; the key itself when the list doesn't know it. */
   function segName(id) {
     var s = segments().filter(function (x) { return x.segment_id === id; })[0];
@@ -532,7 +567,7 @@
                                : 'Where are you?<small>Use your location, then tap your segment. One is enough.</small>';
     $('scPacketBar').classList.toggle('hidden', F.phase !== 'endpoint');
     if (F.lat == null && !F.segment) hideSegAsk();   // a fresh record: no question left over from the last one
-    $('scNoSegNote').value = String(F.no_segment_reason || '').split(' — ')[1] || '';
+    if (document.activeElement !== $('scNoSegNote')) $('scNoSegNote').value = F._noSegNote || '';
     renderNoSeg();
     if (F.phase === 'endpoint') { renderPacketBar(); if (S.incident) ScatPacket.ensure(S.incident.incident_id).then(function () { renderPacketBar(); }); }
     renderSegments();
@@ -569,6 +604,8 @@
     js.onerror = function () { agLoading = false; };
     document.head.appendChild(js);
   }
+  var REF_LAYERS = ['https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer',
+                    'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer'];
   function mapCfg() { return (cfg && cfg.map) || {}; }
   function drawingInfo(name) { return (mapCfg().style || {})[name] || null; }
   function labelsFrom(di) {
@@ -581,9 +618,12 @@
       try {
         var mc = mapCfg();
         var bm = (mc.basemap && mc.basemap.length ? mc.basemap : [{ url: 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer' }]);
+        // B2 (QA run 3): roads, bridges and place names over the imagery, so a crew with no GPS can find itself
+        var refs = bm.filter(function (l) { return l.reference; });
+        REF_LAYERS.forEach(function (u) { if (!refs.some(function (l) { return String(l.url).replace(/\/$/, '') === u; })) refs.push({ url: u, reference: true }); });
         var basemap = new AG.Basemap({
           baseLayers: bm.filter(function (l) { return !l.reference; }).map(function (l) { return new AG.TileLayer({ url: l.url, opacity: l.opacity == null ? 1 : l.opacity }); }),
-          referenceLayers: bm.filter(function (l) { return l.reference; }).map(function (l) { return new AG.TileLayer({ url: l.url, opacity: l.opacity == null ? 1 : l.opacity }); })
+          referenceLayers: refs.map(function (l) { return new AG.TileLayer({ url: l.url, opacity: l.opacity == null ? 1 : l.opacity }); })
         });
         map = new AG.Map({ basemap: basemap });
         addContextLayers();
@@ -599,13 +639,25 @@
           // the desktop map stays up on every step: Where picks the segment/point, the zone/pit and
           // end-of-survey steps take a clicked point (no GPS at a desk); other steps ignore taps
           var sec = F && F.phase ? cur().section : '';
-          if (sec === 'zonegps' || (sec === 'extent' && !F.sub)) { mapPoint(sec, e.mapPoint.latitude, e.mapPoint.longitude); return; }
+          if (sec === 'zonegps' || (sec === 'extent' && !F.sub)) { cancelGps(false); clearGpsMsgs(); mapPoint(sec, e.mapPoint.latitude, e.mapPoint.longitude); return; }
           if (!(F && F.phase && !F.sub && sec === 'where')) { if (ovl) ovl.popupAt(e); return; }
-          view.hitTest(e, segLyr ? { include: [segLyr] } : undefined).then(function (r) {
+          // A6 (QA run 3): EVERY tap sets / moves the point -- on or near a line too, and while GPS is still looking
+          // (the tap wins; a late fix is dropped). A tap on a line also picks that segment.
+          cancelGps(false); clearGpsMsgs();
+          var la = e.mapPoint.latitude, lo = e.mapPoint.longitude;
+          var put = function (id) {
+            if (!id) {   // 'on the line' = within ~14 px of it at this zoom (hitTest alone needs a near-exact hit on a thin line)
+              var n = nearestSegment(la, lo), tolM = 14 * (view.resolution || 0) * Math.cos(la * Math.PI / 180);
+              if (n && n.d <= tolM) id = n.seg.segment_id;
+            }
+            if (id && !F.no_segment_reason) mapPickSegment(id);   // A3: a stated 'not on a mapped segment' stands
+            setLoc(F, la, lo, null, 'map', 'scCoords', 'scLat', 'scLon');
+          };
+          if (!segLyr) { put(''); return; }
+          view.hitTest(e, { include: [segLyr] }).then(function (r) {
             var hit = (r.results || []).filter(function (x) { return x.graphic && x.graphic.layer === segLyr; })[0];
-            if (hit) { var id = hit.graphic.attributes.segment_id; if (F.segment !== id) pickSegment(id); return; }
-            setLoc(F, e.mapPoint.latitude, e.mapPoint.longitude, null, 'map', 'scCoords', 'scLat', 'scLon');
-          });
+            put(hit ? hit.graphic.attributes.segment_id : '');
+          }, function () { put(''); });
         });
         $('scMapMsg').classList.add('hidden');
         placeMarker();
@@ -718,7 +770,9 @@
   }
   function setLoc(target, lat, lon, acc, from, coordsId, latId, lonId) {
     // a NEW point with nothing chosen yet re-opens the auto-pick (after 'Pick another', a later map tap never re-asked: QA P2-04)
-    if (target === F && !F.segment && from !== 'drone' && from !== 'restore') F._segDecided = false;   // drone follow repeats; don't nag
+    if (target === F && !F.segment && !F.no_segment_reason && from !== 'drone' && from !== 'restore') F._segDecided = false;
+    if (target === F && from === 'gps') F._locAt = Date.now();
+    if (target === F && from !== 'restore') { F._touched = true; saveDraftSoon(); }   // D4: the list re-sorts under the finger -- ignore list taps for a moment   // drone follow repeats; don't nag
     target.lat = Number(lat); target.lon = Number(lon); target.acc = acc == null ? null : Math.round(acc);
     $(coordsId).textContent = target.lat.toFixed(6) + ', ' + target.lon.toFixed(6) + (target.acc != null ? '  ± ' + target.acc + ' m' : '') + (from === 'map' ? '  (from the map)' : from === 'drone' ? '  (drone position)' : '');
     if (from !== 'typed' && latId) {   // inputs hold magnitudes; the hemisphere toggles hold the sign
@@ -740,24 +794,49 @@
     onFix(d.lat, d.lon, null, 'drone');
     A.toast('Point set under the drone. Click the map to move it to what the camera shows.', 4000);
   }
+  // B3 (QA run 3): a Cancel while looking, a ~10 s limit, and the moment it fails (or is cancelled) a plain line
+  // right under the button saying what to do instead -- not a toast over the controls. A map tap cancels too.
+  var GPS_WAIT_MS = 10000, gpsJob = null;
+  var GPS_FAIL = {
+    scGps: 'No GPS — tap the map or search for your segment.',
+    scZGps: 'No GPS — tap the map, use “Same as my survey point”, or just Next (the segment places it).',
+    scZEndGps: 'No GPS — tap the map, or leave the end unmarked.',
+    scEndGps: 'No GPS — tap the map, or just pick how much you covered.'
+  };
+  function gpsMsg(btnId, html) {
+    var id = btnId + 'Msg', el = $(id), b = $(btnId);
+    if (!el) { if (!html || !b) return; el = document.createElement('div'); el.id = id; el.className = 'gpsmsg'; b.parentNode.insertBefore(el, b.nextSibling); }
+    el.innerHTML = html || ''; el.classList.toggle('hidden', !html);
+  }
+  function clearGpsMsgs() { Object.keys(GPS_FAIL).forEach(function (id) { gpsMsg(id, ''); }); }
+  function cancelGps(say) {
+    var j = gpsJob; if (!j) return;
+    j.done = true; gpsJob = null; clearTimeout(j.t);
+    A.busy(j.b, false);
+    gpsMsg(j.btnId, say ? A.esc(GPS_FAIL[j.btnId] || 'No GPS — tap the map.') : '');
+  }
   function gps(btnId, onFix) {
     var b = $(btnId);
-    if (CONFIG.QA_GPS) {   // QA fake GPS (config.js): answer like a phone would, after a short fix
-      A.busy(b, true, 'Getting location…');
-      setTimeout(function () {
-        A.busy(b, false); b.classList.add('ok'); b.textContent = '📍 Location captured ✓ (tap to refresh)';
-        onFix(CONFIG.QA_GPS.lat, CONFIG.QA_GPS.lon, 8);
-      }, 1200);
-      return;
-    }
-    if (!navigator.geolocation) { A.toast('This phone has no GPS access. Type the coordinates.'); return; }
+    cancelGps(false); gpsMsg(btnId, '');
+    var job = gpsJob = { btnId: btnId, b: b, done: false };
+    var fail = function (why) {
+      if (job.done) return; job.done = true; gpsJob = null; clearTimeout(job.t); A.busy(b, false);
+      gpsMsg(btnId, A.esc(GPS_FAIL[btnId] || 'No GPS — tap the map.') + (why ? ' <small>(' + A.esc(why) + ')</small>' : ''));
+    };
+    var ok = function (la, lo, acc) {
+      if (job.done) return; job.done = true; gpsJob = null; clearTimeout(job.t); A.busy(b, false); gpsMsg(btnId, '');
+      b.classList.add('ok'); b.textContent = '📍 Location captured ✓ (tap to refresh)';
+      onFix(la, lo, acc);
+    };
     A.busy(b, true, 'Getting location…');
-    navigator.geolocation.getCurrentPosition(function (p) {
-      A.busy(b, false); b.classList.add('ok'); b.textContent = '📍 Location captured ✓ (tap to refresh)';
-      onFix(p.coords.latitude, p.coords.longitude, p.coords.accuracy);
-    }, function (e) {
-      A.busy(b, false); A.toast('No GPS fix (' + e.message + '). Step outside, try again, or type the coordinates.', 6000);
-    }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 10000 });
+    gpsMsg(btnId, 'Looking for GPS (up to ' + Math.round(GPS_WAIT_MS / 1000) + ' s)… <button class="link" type="button" data-gpscancel="1">Cancel</button>');
+    if (CONFIG.QA_GPS) { job.t = setTimeout(function () { ok(CONFIG.QA_GPS.lat, CONFIG.QA_GPS.lon, 8); }, 1200); return; }   // QA fake GPS (config.js)
+    if (!navigator.geolocation) { fail('this browser has no location access'); return; }
+    // our own limit as well: while the browser's permission prompt is open its own timeout does not run
+    job.t = setTimeout(function () { fail(''); }, GPS_WAIT_MS + 1000);
+    navigator.geolocation.getCurrentPosition(function (p) { ok(p.coords.latitude, p.coords.longitude, p.coords.accuracy); },
+      function (e) { fail(e && e.code === 1 ? 'location is blocked for this page' : ''); },
+      { enableHighAccuracy: true, timeout: GPS_WAIT_MS, maximumAge: 30000 });
   }
   function hemi(id) { return (document.querySelector('#' + id + ' .active') || {}).dataset.val; }
   function typed() {
@@ -796,9 +875,14 @@
   }
   function renderZoneGps() {
     var d = data(), isPit = F.sub.items === 'pits';
-    $('scZq').innerHTML = isPit ? 'Where is the pit?' + (SPLIT ? '<small>Click the map, or ' + (DRONE ? 'use the drone position' : 'use your location') + '.</small>' : '')
+    // B1 (QA run 3): never blocked on GPS -- the map, the survey point, or no point at all (the segment places it)
+    var noGps = '<small>No GPS? Tap the map, use your survey point, or just Next: the segment places it.</small>';
+    $('scZq').innerHTML = isPit ? 'Where is the pit?' + (SPLIT ? '<small>Click the map, or ' + (DRONE ? 'use the drone position' : 'use your location') + '.</small>' : '') + noGps
       : 'Where does the oiled zone start?' + (SPLIT ? '<small>Click the map at the upstream end, then at the downstream end (optional). Or ' + (DRONE ? 'use the drone position' : 'use your location') + '.</small>'
-                                                     : '<small>Stand at the upstream end and tap.</small>');
+                                                     : '<small>Stand at the upstream end and tap, or tap the map: first tap = start, second = downstream end.</small>') + noGps;
+    var same = F.lat != null && !(d.start_lat === F.lat && d.start_lon === F.lon);
+    $('scZSame').classList.toggle('hidden', F.lat == null);
+    $('scZSame').textContent = same || d.start_lat == null ? '📌 Same as my survey point' : '📌 Survey point used ✓';
     drawWorkPts();
     $('scZCoords').textContent = d.start_lat != null ? d.start_lat.toFixed(6) + ', ' + d.start_lon.toFixed(6) + (d.start_acc != null ? '  ± ' + d.start_acc + ' m' : '') : 'No location yet';
     $('scZGps').textContent = d.start_lat != null ? (DRONE ? '🚁 Start set ✓ (click to use the drone again)' : '📍 Start captured ✓ (tap to refresh)') : LOC_LABEL;
@@ -856,9 +940,26 @@
     return 'Pit ' + (i + 1) + (it.zone_ref && it.zone_ref !== 'none' ? ' in zone ' + it.zone_ref : '') + (it.pit_depth_cm != null ? ' · ' + it.pit_depth_cm + ' cm deep' : '') +
       (it.subsurface_character ? ' · ' + label('subsurface_character', it.subsurface_character).split(':')[0] : '');
   }
+  // A4 (QA run 3): a zone / pit with none of these answered is empty and is never kept (pre-fills don't count)
+  var ITEM_DATA = { zones: ['substrate_type', 'oil_on', 'length_m', 'width_m', 'distribution_mode', 'distribution_band', 'count_per_m2', 'avg_size_cm', 'thickness',
+                            'oil_character', 'oil_height_on_plants_cm', 'plant_part', 'mobile', 'sticky', 'notes'],
+                    pits: ['substrate_surface', 'pit_depth_cm', 'oiled_top_cm', 'oiled_bottom_cm', 'subsurface_character', 'sheen_color', 'clean_below', 'notes'] };
+  function itemEmpty(items, it) {
+    if (!it || it.review_of) return false;   // an endpoint re-dig of a surveyed pit is kept
+    return !ITEM_DATA[items].some(function (k) {
+      var v = it[k], pre = it._pre && it._pre[k];
+      if (pre && String(pre.v) === String(v)) return false;
+      return Array.isArray(v) ? v.length > 0 : (v != null && v !== '');
+    });
+  }
+  /** Copy of an item for the record: no UI-only keys. */
+  function itemOut(o) { delete o.skipped_map; delete o._pre; return o; }
   function renderItems(s) {
     var arr = F[s.items];
     $('scItemsQ').innerHTML = A.esc(s.q) + '<small>' + A.esc(s.sub) + '</small>';
+    var none = s.key === 'pits' && F.phase === 'survey' && !arr.length;   // C3
+    $('scItemsNone').classList.toggle('hidden', !none);
+    if (none) tiles($('scItemsNone'), [{ code: 'yes', label: 'No pits dug' }], F.no_pits_dug, false, null, 'green');
     $('scItemsList').innerHTML = arr.map(function (it, i) {
       return '<button type="button" class="tile seg t-blue" data-i="' + i + '"><span>' + A.esc(itemTitle(s.items, it, i)) + '<small>Tap to edit</small></span></button>';
     }).join('') || '<div class="hint">None yet.</div>';
@@ -866,13 +967,29 @@
   }
   function openItem(items, i) {
     var arr = F[items];
-    if (i == null) { arr.push(items === 'zones' ? { bank_side: '', bank_zone: '', start_lat: null, start_lon: null, oil_character: [], plant_part: [], notes: '' }
-                                                : { zone_ref: '', bank_zone: '', start_lat: null, start_lon: null, notes: '' }); i = arr.length - 1; }
-    F.sub = { items: items, index: i, data: arr[i], i: 0, skipped: arr[i].skipped_map || {} };
+    var isNew = i == null;
+    if (isNew) { arr.push(items === 'zones' ? newZone() : { zone_ref: '', bank_zone: '', start_lat: null, start_lon: null, notes: '', _pre: {} }); i = arr.length - 1; }
+    if (items === 'pits') F.no_pits_dug = '';
+    F.sub = { items: items, index: i, data: arr[i], i: 0, skipped: arr[i].skipped_map || {}, isNew: isNew };
     go(0);
+  }
+  /** D8 (QA run 3): a new zone starts with what the record already says -- its bank from the segment, what the
+   *  oil is on from 'Which of these have oil on them?' (one type) or the bank type. Every question is still asked. */
+  function newZone() {
+    var z = { bank_side: '', bank_zone: '', start_lat: null, start_lon: null, oil_character: [], plant_part: [], notes: '', _pre: {} };
+    var seg = segments().filter(function (x) { return x.segment_id === F.segment; })[0];
+    var bank = F.bank || (seg && seg.bank) || '';
+    if (bank) { z.bank_side = bank; z._pre.bank_side = { v: bank, why: F.bank && !F._bankAuto ? 'the bank you picked' : 'the segment' }; }
+    var oiled = F.bank_types_oiled || [], sub = oiled.length === 1 ? oiled[0] : (!oiled.length && F.bank_type_primary) || '';
+    if (sub) { z.substrate_type = sub; z._pre.substrate_type = { v: sub, why: oiled.length ? 'the oiled bank type you picked' : 'the bank type' }; }
+    return z;
   }
   function closeItem(keep) {
     var sub = F.sub; if (!sub) return;
+    if (keep && itemEmpty(sub.items, sub.data)) {   // A4: nothing about the oil recorded -> not kept
+      keep = false;
+      A.toast('Nothing about the ' + (sub.items === 'pits' ? 'pit' : 'oil') + ' was recorded, so this ' + (sub.items === 'pits' ? 'pit' : 'zone') + ' was not kept.', 4500);
+    }
     if (!keep) F[sub.items].splice(sub.index, 1);
     else { sub.data.skipped = Object.keys(sub.skipped); sub.data.skipped_map = sub.skipped; }
     F.sub = null;
@@ -916,14 +1033,32 @@
       return (o[a.adjusted] - o[b.adjusted]) || (o[a.base] - o[b.base]) || a.method.localeCompare(b.method);
     });
   }
+  /** An inland shoreline type (the app's own typing list) whose crosswalk row lands on a NOAA (coastal) habitat. */
+  function isInlandShore(code) {
+    var xw = ((cfg && cfg.crosswalk) || []).filter(function (r) { return r.code === code; })[0];
+    return !!(xw && xw.primary && shoreTypes().some(function (t) { return t.code === code; }) && String(xw.primary) !== code);
+  }
+  function strOilHtml() { return '<div class="subq">What kind of oil is it? <span class="hint" style="display:inline">Needed to rank the methods.</span></div><div class="tiles" id="scStrOil"></div>'; }
+  var OIL_KEY = 'wri_scat_oilcat_';   // + incident id: the oil type last used for this incident on this phone (D1)
+  function prefillOil() {
+    if (F.phase !== 'survey' || F.oil_category || F._oilPreDone || !S.incident) return;
+    F._oilPreDone = true;
+    var v = A.lsGet(OIL_KEY + S.incident.incident_id);
+    if (v) { F.oil_category = v; F._pre = F._pre || {}; F._pre.oil_category = { v: v, why: 'your last survey on this incident' }; }
+  }
   function renderStr() {
     var code = F.bank_type_primary || (F.zones[0] && F.zones[0].substrate_type) || '', cat = F.oil_category;
     var rows = code && cat ? strScores(code, cat) : null;
-    $('scStrHead').innerHTML = !code ? '<div class="hint">Pick the bank type (or a zone substrate) and the oil type first, then this screen ranks the treatment options.</div>'
-      : !cat ? '<div class="hint">Pick the oil type first.</div>'
+    // D1 (QA run 3): no dead end -- the oil type is asked right here, and a missing bank type links to its question
+    $('scStrHead').innerHTML = !code ? '<div class="hint">Pick the bank type (or a zone substrate) and the oil type first, then this screen ranks the treatment options.</div>' +
+        '<button class="link stypelink" type="button" data-jump="bank_type">Answer \u201cWhat is the bank mostly made of?\u201d</button>' + (cat ? '' : strOilHtml())
+      : !cat ? strOilHtml()
       : !rows ? '<div class="hint">No NOAA habitat is mapped for ' + A.esc(shoreLabel(code)) + ' yet.</div>'
       : '<div class="hint">For <b>' + A.esc(shoreLabel(code)) + '</b>, scored by NOAA as <b>' + A.esc(rows[0].habitats.join(' / ')) + '</b>, with ' + A.esc(label('oil_category', cat).toLowerCase()) +
-        '. A = least harm to the bank, D = most. Tap the methods you recommend.</div>';
+        '. A = least harm to the bank, D = most. Tap the methods you recommend.</div>' +
+        // A7b (QA run 3, P6-01): the crew types are inland; the NOAA matrix rows are coastal habitats -- say so plainly
+        (isInlandShore(code) ? '<div class="hint map-prefill">NOAA has no inland matrix: ratings shown are for the closest coastal habitat (' + A.esc(rows[0].habitats.join(' / ')) + ').</div>' : '');
+    if (!cat) tiles($('scStrOil'), list('oil_category'), '', false, { I: 'amber', II: 'amber', III: 'orange', IV: 'red', V: 'red' });
     F.str.scores = rows || [];
     F.str.shore_code = code; F.str.habitats = rows ? rows[0].habitats : [];
     var MEANING = { A: 'Least harm to the bank', B: 'Some harm to the bank', C: 'Significant harm to the bank', D: 'Most harm to the bank', I: 'No guidance for this oil here' };
@@ -1029,7 +1164,7 @@
   function renderCrit(s) {
     var c = s.crit, it = critItem(c);
     $('scCritN').textContent = 'Criterion ' + (s.n + 1) + ' of ' + s.of;
-    $('scCritQ').innerHTML = A.esc(c.criterion) + (c.placeholder ? ' <span class="pk-tag amber">placeholder</span>' : '') + (c.method ? '<small>How to check: ' + A.esc(c.method) + '</small>' : '');
+    $('scCritQ').innerHTML = A.esc(c.criterion) + (c.placeholder && MANAGER ? ' <span class="pk-tag amber">placeholder</span>' : '') + (c.method ? '<small>How to check: ' + A.esc(c.method) + '</small>' : '');
     tiles($('scCritTiles'), list('endpoint_answer'), it.answer, false, { meets: 'green', not_met: 'red', not_checked: 'amber' });
     $('scCritNotMet').classList.toggle('hidden', it.answer !== 'not_met');
     if (it.answer === 'not_met') {
@@ -1054,7 +1189,7 @@
       if (it.answer !== code) it.note = '';   // the note belongs to the answer it was written under
       it.answer = code; delete F.skipped[s.key];
       renderCrit(s);
-      if (code === 'meets') { clearTimeout(advancing); advancing = setTimeout(function () { go(idx() + 1); }, 180); }
+      if (code === 'meets') advanceSoon(); else showFollowUp(code === 'not_met' ? 'scCritNotMet' : 'scCritWhy');
       return;
     }
     it[which] = it[which] === code ? '' : code;
@@ -1075,7 +1210,7 @@
     tiles($('scRZTiles'), list('review_zone_result'), zr.result, false, { clean: 'green', residual: 'red', not_visited: 'grey' });
     $('scRZResidual').classList.toggle('hidden', zr.result !== 'residual');
     if (zr.result === 'residual') {
-      tiles($('scRZThick'), list('thickness'), zr.thickness, false, { thick: 'red', cover: 'orange', coat: 'amber', stain: 'blue', film: 'green' });
+      tiles($('scRZThick'), list('thickness'), zr.thickness, false, { thick: 'red', cover: 'orange', coat: 'amber', stain: 'blue', film: 'green' }, null, TILE_HINTS.thickness);
       tiles($('scRZChar'), list('oil_character'), zr.oil_character, true, null, 'red');
       $('scRZRefBtn').classList.toggle('hidden', !(window.ScatRef && ScatRef.has('thickness')));
     }
@@ -1088,7 +1223,7 @@
     var zr = zoneReview(s.zone);
     if (which === 'result') {
       zr.result = code; delete F.skipped[s.key]; renderRZone(s);
-      if (code !== 'residual') { clearTimeout(advancing); advancing = setTimeout(function () { go(idx() + 1); }, 180); }
+      if (code !== 'residual') advanceSoon(); else showFollowUp('scRZResidual');
       return;
     }
     if (which === 'oil_character') { var i = zr.oil_character.indexOf(code); if (i >= 0) zr.oil_character.splice(i, 1); else zr.oil_character.push(code); }
@@ -1107,7 +1242,7 @@
     if (Date.now() - lastGo < 300) return;
     var x = s.pit, f = x.fields || {};
     F.pit_again[x.uuid] = code; delete F.skipped[s.key];
-    if (code === 'no') { renderRPit(s); clearTimeout(advancing); advancing = setTimeout(function () { go(idx() + 1); }, 180); return; }
+    if (code === 'no') { renderRPit(s); advanceSoon(); return; }
     var mine = myPitFor(x.uuid);
     if (!mine) {   // prefilled from the survey's pit so the record is comparable; the reviewer changes what differs
       F.pits.push({ review_of: x.uuid, zone_ref: f.zone_ref || '', bank_zone: f.bank_zone || '', substrate_surface: f.substrate_surface || '',
@@ -1118,7 +1253,22 @@
     openItem('pits', F.pits.indexOf(mine));
   }
   function strMethods() { var st = pkStr(packet()); return (st && st.fields && st.fields.recommended) || []; }
+  /** D3 (QA run 3): the criteria answered 'Does not meet' (screen order). */
+  function critsNotMet() {
+    return screens().filter(function (x) { return x.section === 'crit'; }).map(function (x) { return F.items[x.crit.criterion_id]; })
+      .filter(function (it) { return it && it.answer === 'not_met'; });
+  }
   function renderDecision() {
+    var nm = critsNotMet();
+    if (!F.decision && !F._decTouched && nm.length) { F.decision = 'not_met'; F._decPre = true; delete F.skipped.decision; }   // pre-pick, once
+    if (F.decision === 'not_met' && !F.what_is_left && !F._wilTouched) {   // 'What is left?' from the criterion notes (Ray typed it 4x)
+      F.what_is_left = nm.filter(function (it) { return it.note; }).map(function (it) {
+        return it.criterion + (it.bank_zone ? ' (' + label('bank_zone', it.bank_zone).toLowerCase() + ')' : '') + ': ' + it.note;
+      }).join('\n');
+    }
+    var pre = F._decPre && F.decision === 'not_met' && !F._decTouched;
+    $('scDecPre').classList.toggle('hidden', !pre);
+    if (pre) $('scDecPre').textContent = 'Pre-picked: ' + nm.length + ' criteri' + (nm.length === 1 ? 'on does' : 'a do') + ' not meet. Tap another answer if you decide otherwise.' + (F.what_is_left ? ' \u201cWhat is left?\u201d is filled from your criterion notes.' : '');
     tiles($('scDecTiles'), list('endpoint_decision'), F.decision, false, { met: 'green', not_met: 'red', another_look: 'amber' });
     $('scDecNotMet').classList.toggle('hidden', F.decision !== 'not_met');
     if (F.decision === 'not_met') {
@@ -1143,8 +1293,8 @@
     if (cur().section !== 'decision') return;
     if (Date.now() - lastGo < 300) return;
     if (which === 'decision') {
-      F.decision = code; delete F.skipped.decision; renderDecision();
-      if (code === 'met') { clearTimeout(advancing); advancing = setTimeout(function () { go(idx() + 1); }, 180); }
+      F.decision = code; F._decTouched = true; delete F.skipped.decision; renderDecision();
+      if (code === 'met') advanceSoon(); else showFollowUp(code === 'not_met' ? 'scDecNotMet' : 'scDecLook');
       return;
     }
     if (which === 'followup_methods') { var arr = F.followup_methods === null ? strMethods().slice() : F.followup_methods; var i = arr.indexOf(code); if (i >= 0) arr.splice(i, 1); else arr.push(code); F.followup_methods = arr; }
@@ -1169,7 +1319,7 @@
     if (s.section === 'team') return !!(d.team_id || d.team_members);
     if (s.section === 'extent') return d.whole_segment === 'yes' || (d.length_surveyed_m != null && d.length_surveyed_m !== '') || d.end_lat != null;
     if (s.section === 'zonegps') return d.start_lat != null;
-    if (s.section === 'items') return d[s.items].length > 0;
+    if (s.section === 'items') return d[s.items].length > 0 || (s.key === 'pits' && d.no_pits_dug === 'yes');
     if (s.section === 'photos') return d.photos.length > 0;
     // methods to choose from -> at least one (Natural Recovery = leave it); none mapped -> a note explaining the plan
     if (s.section === 'str') return (d.str.scores && d.str.scores.length) ? d.str.recommended.length > 0 : !!d.str.rationale;
@@ -1185,13 +1335,16 @@
     while (i < last && scr[i].when && !scr[i].when(d)) i++;
     if (i === last && scr[i].when && !scr[i].when(d)) { if (F.sub) { closeItem(true); return; } i = last; }
     setIdx(i); lastGo = Date.now();
+    prefillOil();
+    if (scr[i].section === 'notes' && !F.team && F.team_id) F.team = F.team_id;   // D2: the team named on 'Who is surveying?'
     var s = scr[i], vis = scr.filter(function (x) { return !x.when || x.when(d); });
     $('scPhaseBar').classList.toggle('hidden', !F.phase);
     [].forEach.call(document.querySelectorAll('.sstep'), function (el) { el.classList.toggle('active', el.dataset.skey === s.section); });
     $('scProg').style.width = ((vis.indexOf(s) + 1) / vis.length * 100) + '%';
     var isReview = s.key === 'review', subLast = !!F.sub && i === last;
-    $('scBack').classList.toggle('hidden', !F.sub && i === 0);
-    $('scBack').textContent = F.sub && i === 0 ? 'Cancel' : 'Back';
+    var first = firstShown(scr, d);   // a zone's 'Which bank?' is hidden on still water: its first screen is then 'Where on the bank?'
+    $('scBack').classList.toggle('hidden', !F.sub && i <= first);
+    $('scBack').textContent = F.sub && i <= first ? 'Cancel' : 'Back';
     $('scSkip').classList.toggle('hidden', !!s.required || isReview);
     $('scNext').classList.toggle('hidden', isReview);
     $('scSave').classList.toggle('hidden', !isReview);
@@ -1200,11 +1353,29 @@
     window.scrollTo(0, 0);
     var dr = document.querySelector('.dright'); if (dr) dr.scrollTop = 0;
     syncPhaseTabs();
+    placeMap(s.section);
     drawWorkPts();   // zone/pit points only show on their own steps
+    saveDraftSoon();
   }
+  /** Phones (QA run 3 B1): the one map follows the location steps -- Where, a zone / pit point, the survey end --
+   *  so a crew with no GPS can tap it. The desktop split already shows it on every step. */
+  function placeMap(sec) {
+    if (SPLIT) return;
+    var mw = document.querySelector('.map-wrap'); if (!mw) return;
+    var slot = $(sec === 'zonegps' && F.sub ? 'scZMapSlot' : sec === 'extent' && !F.sub ? 'scEndMapSlot' : 'scWhereMapSlot');
+    if (!slot || mw.parentNode === slot) return;
+    slot.appendChild(mw);
+    if (sec !== 'zonegps' && sec !== 'extent') return;
+    initMap();
+    if (view) {
+      var d = data(), la = sec === 'zonegps' && d.start_lat != null ? d.start_lat : F.lat, lo = sec === 'zonegps' && d.start_lat != null ? d.start_lon : F.lon;
+      setTimeout(function () { if (la != null) view.goTo({ center: [lo, la], zoom: Math.max(view.zoom, 16) }).catch(function () {}); else if (F.segment) zoomToSeg(F.segment); }, 120);
+    }
+  }
+  function firstShown(scr, d) { for (var k = 0; k < scr.length; k++) if (!scr[k].when || scr[k].when(d)) return k; return 0; }
   function prev() {
     var i = idx(), scr = screens(), d = data();
-    if (F.sub && i === 0) { closeItem(hasData(scr[1] || scr[0], d)); return; }
+    if (F.sub && i <= firstShown(scr, d)) { closeItem(!F.sub.isNew); return; }   // A4: Cancel on a new zone / pit discards it; an existing one is kept
     i--; while (i > 0 && scr[i].when && !scr[i].when(d)) i--;
     go(i);
   }
@@ -1245,7 +1416,7 @@
     if (s.section === 'rzone') renderRZone(s);
     if (s.section === 'rpit') renderRPit(s);
     if (s.section === 'decision') renderDecision();
-    if (s.section === 'notes') { $('scNotes').value = F.notes; $('scTeam').value = F.team; $('scName').value = F.name; $('scOrg').value = F.org; }
+    if (s.section === 'notes') { $('scNotes').value = F.notes; $('scTeam').value = F.team || F.team_id || ''; $('scName').value = F.name; $('scOrg').value = F.org; }
     if (s.section === 'review') renderReview();
   }
   function showPhase() {
@@ -1270,6 +1441,7 @@
       var go2 = true;
       try { go2 = window.confirm('Switch to ' + PHASE_LABEL[b.dataset.code] + '? The ' + (PHASE_LABEL[F.phase] || 'record') + ' you started will be discarded.'); } catch (x) {}
       if (!go2) return;
+      clearDraft();
     }
     setPhase(b.dataset.code);
   }
@@ -1287,7 +1459,7 @@
       return p.then(function () { return A.downscale(f); }).then(function (blob) {
         // where and when the photo was taken rides along as the attachment's description
         var tag = F._photoTag || '';
-        var meta = JSON.stringify({ t: f.lastModified || Date.now(), lat: F.lat, lon: F.lon, segment: F.segment, phase: F.phase, tag: tag });
+        var meta = JSON.stringify({ t: f.lastModified || Date.now(), lat: F.lat, lon: F.lon, segment: F.segment, seg_name: F.segment ? segName(F.segment) : '', phase: F.phase, tag: tag });
         F.photos.push({ blob: blob, name: f.name || 'photo.jpg', url: URL.createObjectURL(blob), meta: meta, tag: tag }); renderPhotos();
         if (tag) { A.toast('Photo added.'); render(); }
       }).catch(function (e) { A.toast(e.message); });
@@ -1307,11 +1479,11 @@
     x.fillStyle = '#fff'; x.font = 'bold 110px sans-serif'; x.fillText('QA TEST PHOTO #' + qaN, 80, 220);
     x.font = '56px sans-serif';
     var tag = F._photoTag || '';
-    [(F.phase || '') + (tag ? ' · ' + tag : ''), 'segment: ' + (F.segment || '(none)'), new Date().toLocaleString(),
+    [(F.phase || '') + (tag ? ' · ' + tag : ''), 'segment: ' + (F.segment ? segName(F.segment) : '(none)'), new Date().toLocaleString(),
      F.lat != null ? F.lat.toFixed(5) + ', ' + F.lon.toFixed(5) : 'no location'].forEach(function (t, i) { x.fillText(t, 80, 400 + i * 90); });
     c.toBlob(function (blob) {
       if (!blob) { A.toast('Could not make the test photo'); return; }
-      var meta = JSON.stringify({ t: Date.now(), lat: F.lat, lon: F.lon, segment: F.segment, phase: F.phase, tag: tag, src: 'qa' });
+      var meta = JSON.stringify({ t: Date.now(), lat: F.lat, lon: F.lon, segment: F.segment, seg_name: F.segment ? segName(F.segment) : '', phase: F.phase, tag: tag, src: 'qa' });
       F.photos.push({ blob: blob, name: 'qa-test-' + qaN + '.jpg', url: URL.createObjectURL(blob), meta: meta, tag: tag });
       F._photoTag = '';
       renderPhotos(); if (tag) render();
@@ -1326,6 +1498,7 @@
   }
   function renderPhotos() {
     $('scPhotoCount').textContent = F.photos.length ? F.photos.length + ' of ' + CONFIG.MAX_PHOTOS + ' photos' : 'No photos yet';
+    saveDraftSoon();
     $('scPhotoGrid').innerHTML = F.photos.map(function (p, i) {
       return '<div class="ph"><img src="' + p.url + '" alt=""><button type="button" class="rm" data-i="' + i + '">×</button></div>';
     }).join('');
@@ -1342,7 +1515,7 @@
       row('Location', F.lat != null ? F.lat.toFixed(6) + ', ' + F.lon.toFixed(6) + (F.acc != null ? ' ± ' + F.acc + ' m' : '') : '');
     if (F.phase === 'recon') {
       html += row('Oil', F.oil ? label('oil_present', F.oil) : '', sk.oil) +
-        (F.oil === 'yes' || F.oil === 'unsure' ? row('How much', F.extent ? label('oil_extent', F.extent) : '', sk.extent) : '') +
+        (F.oil === 'yes' ? row('How much', F.extent ? label('oil_extent', F.extent) : '', sk.extent) : '') +
         row('Water', F.trend ? label('water_trend', F.trend) : '', sk.trend) +
         row('Access', F.access ? label('access', F.access) : '', sk.access) +
         row('Hazards', F.hazards.map(function (h) { return label('hazard', h); }).concat(F.hazardNote ? [F.hazardNote] : []).join(' · '), sk.hazards) +
@@ -1371,7 +1544,7 @@
         row('Access', [F.backshore_access && ('land side ' + F.backshore_access), F.alongshore_access && label('alongshore_access', F.alongshore_access), F.staging_suitable && ('staging ' + F.staging_suitable), F.current_dominated === 'yes' && 'strong current'].filter(Boolean).join(' · ')) +
         row('Hazards', F.hazards.map(function (h) { return label('hazard', h); }).concat(F.hazard_note ? [F.hazard_note] : []).join(' · '), sk.hazards) +
         row('Zones', F.zones.length ? F.zones.map(function (z, i) { return itemTitle('zones', z, i); }).join(' | ') : '', sk.zones) +
-        row('Pits', F.pits.length ? F.pits.map(function (p, i) { return itemTitle('pits', p, i); }).join(' | ') : '', sk.pits) +
+        row('Pits', F.pits.length ? F.pits.map(function (p, i) { return itemTitle('pits', p, i); }).join(' | ') : F.no_pits_dug === 'yes' ? 'None dug' : '', sk.pits && F.no_pits_dug !== 'yes') +
         row('Photos', String(F.photos.length), sk.photos) +
         row('Wildlife', F.wildlife.map(function (w) { return label('wildlife', w); }).join(' · ') + (F.wildlife_oiled === 'yes' ? ' · OILED' : ''), sk.wildlife) +
         row('Issues', F.issues.map(function (w) { return label('issues', w); }).join(' · '), sk.issues) +
@@ -1382,16 +1555,18 @@
     $('scReview').innerHTML = html;
   }
   function save() {
-    try { saveInner(); } catch (e) { A.busy($('scSave'), false); A.toast('Could not save: ' + (e && e.message ? e.message : e), 8000); }
+    try { saveInner(); } catch (e) { saving = false; A.busy($('scSave'), false); A.toast('Could not save: ' + (e && e.message ? e.message : e), 8000); }
   }
   function saveInner() {
     var m = check1(); if (m) { A.toast(m); F.sub = null; go(0); return; }
     var b = $('scSave'); A.busy(b, true, 'Saving…');
+    saving = true; clearTimeout(draftT);   // A2: no autosave from here on; the draft is cleared once the record is on the phone
     if (F.team) A.lsSet('wri_scat_team', F.team);
     if (F.name) A.lsSet('wri_scat_name', F.name);
     if (F.org) A.lsSet('wri_scat_org', F.org);
     var fields = { record_type: F.phase === 'recon' ? 'recon' : F.phase === 'endpoint' ? 'endpoint_review' : 'scat_survey', schema_version: '1',
       segment_id: F.segment, no_segment_reason: F.segment ? '' : F.no_segment_reason,
+      seg_name: F.segment ? segName(F.segment) : '',   // A8: what crews see (Saved list); segment_id stays the key
       bank_side: F.bank, lat: F.lat, lon: F.lon, gps_acc_m: F.acc, captured_at: F.captured,
       team: F.team, user: F.name, organization: F.org, notes: F.notes, skipped: Object.keys(F.skipped) };
     if (F.phase === 'recon') {
@@ -1411,29 +1586,32 @@
         another_look_date: F.decision === 'another_look' && F.another_look_condition === 'date' ? F.another_look_date : '',
         items: scr.filter(function (x) { return x.section === 'crit'; }).map(function (x) { var it = Object.assign({}, critItem(x.crit)); if (!it.answer) it.skipped = true; return it; }),
         zones: scr.filter(function (x) { return x.section === 'rzone'; }).map(function (x) { var zr = Object.assign({}, zoneReview(x.zone)); if (!zr.result) zr.skipped = true; return zr; })
-          .concat(F.zones.map(function (z, i) { var o = Object.assign({ zone_id: 'N' + (i + 1), review_of: '' }, z); delete o.skipped_map; return o; })),
-        pits: F.pits.map(function (x, i) { var o = Object.assign({ pit_id: (x.review_of ? 'R' : 'N') + (i + 1) }, x); delete o.skipped_map; return o; }),
+          .concat(F.zones.map(function (z, i) { return itemOut(Object.assign({ zone_id: 'N' + (i + 1), review_of: '' }, z)); }).filter(function (o) { return !itemEmpty('zones', o); })),
+        pits: F.pits.map(function (x, i) { return itemOut(Object.assign({ pit_id: (x.review_of ? 'R' : 'N') + (i + 1) }, x)); }).filter(function (o) { return !itemEmpty('pits', o); }),
         pits_not_dug: scr.filter(function (x) { return x.section === 'rpit' && F.pit_again[x.pit.uuid] === 'no'; }).map(function (x) { return x.pit.uuid; })
       });
     } else {
       var st = sticky();
       SURVEY.forEach(function (s) { if (s.sticky && s.field && !(DRONE && s.field === 'survey_method')) st[s.field] = F[s.field]; });
       st.team_id = F.team_id; st.team_members = F.team_members; A.lsSet(STICKY_KEY, JSON.stringify(st));
-      var skipKeys = ['i', 'sub', 'segment', 'segmentLabel', 'bank', 'lat', 'lon', 'acc', 'captured', 'photos', 'skipped', 'team', 'name', 'org', 'notes', 'phase', 'zones', 'pits', 'str'];
-      Object.keys(F).forEach(function (k) { if (skipKeys.indexOf(k) < 0) fields[k] = F[k]; });
-      fields.zones = F.zones.map(function (z, i) { var o = Object.assign({ zone_id: zoneId(i) }, z); delete o.skipped_map; return o; });
-      fields.pits = F.pits.map(function (p, i) { var o = Object.assign({ pit_id: 'P' + (i + 1) }, p); delete o.skipped_map; return o; });
+      if (F.oil_category && S.incident) A.lsSet(OIL_KEY + S.incident.incident_id, F.oil_category);   // D1
+      var skipKeys = ['i', 'sub', 'segment', 'segmentLabel', 'bank', 'lat', 'lon', 'acc', 'captured', 'photos', 'skipped', 'team', 'name', 'org', 'notes', 'phase', 'zones', 'pits', 'str', 'rid'];
+      Object.keys(F).forEach(function (k) { if (skipKeys.indexOf(k) < 0 && k.charAt(0) !== '_') fields[k] = F[k]; });   // '_' keys are the UI's own
+      // ids from the on-screen order first (pits refer to zones by letter), then the empty ones go (A4)
+      fields.zones = F.zones.map(function (z, i) { return itemOut(Object.assign({ zone_id: zoneId(i) }, z)); }).filter(function (o) { return !itemEmpty('zones', o); });
+      fields.pits = F.pits.map(function (p, i) { return itemOut(Object.assign({ pit_id: 'P' + (i + 1) }, p)); }).filter(function (o) { return !itemEmpty('pits', o); });
+      if (fields.pits.length) fields.no_pits_dug = '';
       fields.str = { oil_category: F.oil_category, containment: F.containment, shore_code: F.str.shore_code, habitats: F.str.habitats,
         recommended: F.str.recommended.slice(), rationale: F.str.rationale,
         scores: (F.str.scores || []).map(function (r) { return { method: r.method, base: r.base, adjusted: r.adjusted, why: r.why }; }),
         matrix_source: cfg && cfg.matrix_source };
     }
-    var rec = { recon_id: A.uuid(), kind: 'scat', incident: S.incident, fields: fields };
+    var rec = { recon_id: F.rid || A.uuid(), kind: 'scat', incident: S.incident, fields: fields };   // rid: a draft of a saved record is never offered back
     Outbox.enqueue(rec, F.photos.map(function (p) { return { blob: p.blob, name: p.name, meta: p.meta || '' }; })).then(function () {
-      A.busy(b, false);
+      A.busy(b, false); clearDraft(); saving = false;
       try { navigator.serviceWorker && navigator.serviceWorker.ready.then(function (r) { return r.sync && r.sync.register('wri-scat-outbox'); }).catch(function () {}); } catch (e) {}
       showDone(rec.recon_id, { segment: F.segment, segmentLabel: F.segmentLabel, bank: F.bank, lat: F.lat, lon: F.lon, acc: F.acc });
-    }, function (e) { A.busy(b, false); A.toast('Could not save on this phone: ' + e.message + '. Free up storage and try again.', 8000); });
+    }, function (e) { saving = false; A.busy(b, false); A.toast('Could not save on this phone: ' + e.message + '. Free up storage and try again.', 8000); });
   }
   // ---------- saved screen ----------
   var done = null;   // { id, keep } while the Saved screen is up
@@ -1461,12 +1639,76 @@
     done = null;
     F = fresh();
     if (keep) { F.segment = keep.segment; F.segmentLabel = keep.segmentLabel; F.bank = keep.bank; F.lat = keep.lat; F.lon = keep.lon; F.acc = keep.acc; }
-    ['scSegSearch', 'scLat', 'scLon', 'scNotes', 'scTileNote', 'scTileNum', 'scItemNotes', 'scStrNotes', 'scExtentNum', 'scWhatLeft', 'scLookDate'].forEach(function (id) { $(id).value = ''; });
+    resetUi();
+    go(keep ? 1 : 0);   // same segment: straight to the first question
+    checkDraft();
+  }
+  function resetUi() {
+    cancelGps(false); clearGpsMsgs();
+    ['scSegSearch', 'scLat', 'scLon', 'scNotes', 'scTileNote', 'scTileNum', 'scItemNotes', 'scStrNotes', 'scExtentNum', 'scWhatLeft', 'scLookDate', 'scNoSegNote'].forEach(function (id) { $(id).value = ''; });
     if (F.lat != null) setLoc(F, F.lat, F.lon, F.acc, 'restore', 'scCoords', 'scLat', 'scLon');
     else { $('scCoords').textContent = 'No location yet'; $('scGps').textContent = LOC_LABEL; $('scGps').classList.remove('ok'); placeMarker(); }
-    $('scEndGps').textContent = DRONE ? '🚁 Mark the end at the drone' : '📍 Mark the end'; $('scEndGps').classList.remove('ok');
+    var ended = F.end_lat != null;
+    $('scEndGps').textContent = ended ? '📍 End marked ✓' : DRONE ? '🚁 Mark the end at the drone' : '📍 Mark the end'; $('scEndGps').classList.toggle('ok', ended);
     $('scLocBox').classList.add('hidden');
-    go(keep ? 1 : 0);   // same segment: straight to the first question
+  }
+
+  // ---------- unfinished record survives a reload (QA run 3 A2) ----------
+  // The record in progress (F) is written to the phone's IndexedDB on every step / answer (debounced), photos
+  // apart and only when they change. On open, a draft for this incident is offered back: Carry on / Discard.
+  // Save and Discard clear it; a draft whose id is already in the outbox (saved) is dropped, never offered.
+  var DRAFT_KEY = 'scat_draft', DRAFT_PH_KEY = 'scat_draft_photos', draftT = null, saving = false, draftOffer = null, draftPhSig = '';
+  // _touched = the crew did something on this record (a tap, typing, a location) -- 'Another record on this segment' alone is no draft
+  function draftable() { return !!(F && F.phase && F._touched && !done && !saving && !draftOffer && S.incident && window.Store && startedRecord()); }
+  function saveDraftSoon() { clearTimeout(draftT); draftT = setTimeout(saveDraft, 400); }
+  function saveDraft() {
+    clearTimeout(draftT);
+    if (!draftable()) return;
+    var o = {};
+    Object.keys(F).forEach(function (k) { if (k !== '_screens' && k !== 'photos') o[k] = F[k]; });
+    try { o = JSON.parse(JSON.stringify(o)); } catch (e) { return; }
+    Store.kvSet(DRAFT_KEY, { incident_id: S.incident.incident_id, rid: F.rid, at: Date.now(), seg_name: F.segment ? segName(F.segment) : '', F: o }).catch(function () {});
+    var sig = F.rid + '|' + F.photos.map(function (p) { return p.name + p.meta; }).join('|');
+    if (sig !== draftPhSig) {
+      draftPhSig = sig;
+      Store.kvSet(DRAFT_PH_KEY, { rid: F.rid, photos: F.photos.map(function (p) { return { blob: p.blob, name: p.name, meta: p.meta || '', tag: p.tag || '', droneId: p.droneId || '' }; }) }).catch(function () {});
+    }
+  }
+  function clearDraft() {
+    clearTimeout(draftT); draftOffer = null; draftPhSig = ''; $('scDraftBox').classList.add('hidden');
+    if (window.Store) { Store.kvSet(DRAFT_KEY, null).catch(function () {}); Store.kvSet(DRAFT_PH_KEY, null).catch(function () {}); }
+  }
+  function checkDraft() {
+    if (!F || done || draftOffer || !S.incident || !window.Store || startedRecord()) return;
+    var inc = S.incident.incident_id;
+    Store.kvGet(DRAFT_KEY).then(function (d) {
+      if (!d || !d.F || !d.F.phase || String(d.incident_id) !== String(inc) || startedRecord() || done) return;
+      return Outbox.list().then(function (rs) {
+        if (rs.some(function (r) { return r.recon_id === d.rid; })) { clearDraft(); return; }   // saved already: never resurrect it
+        draftOffer = d;
+        var what = { recon: 'recon', survey: 'survey', endpoint: 'endpoint review' }[d.F.phase] || 'record';
+        $('scDraftMsg').textContent = 'Carry on with your unfinished ' + what + (d.seg_name ? ' on ' + d.seg_name : '') + '?';
+        $('scDraftSub').textContent = 'Started ' + fmtDate(new Date(d.F.captured || d.at).toISOString()) + ', last changed ' + fmtDate(new Date(d.at).toISOString()) + '.';
+        $('scDraftBox').classList.remove('hidden');
+      });
+    }).catch(function () {});
+  }
+  function restoreDraft() {
+    var d = draftOffer; if (!d) return;
+    draftOffer = null; $('scDraftBox').classList.add('hidden');
+    Store.kvGet(DRAFT_PH_KEY).catch(function () { return null; }).then(function (ph) {
+      if (F) F.photos.forEach(function (p) { URL.revokeObjectURL(p.url); });
+      done = null;
+      A.lsSet(PHASE_KEY, d.F.phase);
+      F = d.F; F._screens = null;
+      if (!F.rid) F.rid = d.rid || A.uuid();
+      F.photos = ((ph && ph.rid === F.rid && ph.photos) || []).map(function (p) { return Object.assign({}, p, { url: URL.createObjectURL(p.blob) }); });
+      draftPhSig = F.rid + '|' + F.photos.map(function (p) { return p.name + p.meta; }).join('|');
+      if (F.sub) { F.sub.data = (F[F.sub.items] || [])[F.sub.index]; if (!F.sub.data) F.sub = null; }
+      resetUi();
+      go(idx());
+      A.toast('Carried on where you left off.');
+    });
   }
 
   // ---------- my records ----------
@@ -1802,7 +2044,11 @@
     $('scPhaseTiles').addEventListener('click', function (e) { var b = e.target.closest('.tile'); if (b) setPhase(b.dataset.code); });
     $('scPhaseChange').addEventListener('click', function () { A.lsSet(PHASE_KEY, ''); F.phase = ''; showPhase(); });
     $('scSegSearch').addEventListener('input', renderSegments);
-    $('scSegList').addEventListener('click', function (e) { var b = e.target.closest('button[data-id]'); if (b) pickSegment(b.dataset.id); });
+    $('scSegList').addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-id]'); if (!b) return;
+      if (Date.now() - (F._locAt || 0) < 450) return;   // D4: the list just re-sorted under the finger (GPS landed)
+      pickSegment(b.dataset.id);
+    });
     $('scSegAsk').addEventListener('click', function (e) { var b = e.target.closest('button[data-ans]'); if (b) answerSegAsk(b.dataset.ans); });
     $('scNoSegBtn').addEventListener('click', function () { F._noSegOpen = !F._noSegOpen; if (!F._noSegOpen) clearNoSeg(); renderWhere(); });
     $('scNoSegReasons').addEventListener('click', function (e) {
@@ -1811,17 +2057,24 @@
       setNoSegReason(base === b.dataset.r ? '' : b.dataset.r); renderWhere();
     });
     $('scNoSegNote').addEventListener('input', function () {
+      F._noSegNote = this.value;   // A3: kept on the record, so a map tap / re-sort / reload can't wipe it
       var base = String(F.no_segment_reason || '').split(' — ')[0];
       if (base) setNoSegReason(base);
     });
+    // A5 (QA run 3): typed text that is not a segment never becomes a segment_id ("32 ROAD" reached Ops as work).
+    // An exact segment ID / name picks it; anything else is filed as 'Not on a mapped segment' (Other) with the text.
     $('scSegTyped').addEventListener('click', function () {
-      var v = $('scSegSearch').value.trim().toUpperCase(), b = this; if (!v) return;
-      // Caleb's segment ID shape: RIVER-mile-bank-letter, e.g. YEL-7.5-RB-A. Anything else needs a second tap.
-      if (!/^[A-Z]{3}-\d+(\.\d)?-(LB|RB|MC)-[A-Z]$/.test(v) && b.dataset.armed !== v) {
-        b.dataset.armed = v; b.textContent = '"' + v + '" is not a segment ID like YEL-7.5-RB-A. Tap again to use it anyway';
-        setTimeout(function () { b.dataset.armed = ''; b.textContent = 'Not in the list: use what I typed as the segment ID'; }, 5000); return;
-      }
-      b.dataset.armed = ''; b.textContent = 'Not in the list: use what I typed as the segment ID'; pickSegment(v);
+      var v = $('scSegSearch').value.trim(); if (!v) return;
+      var lv = v.toLowerCase(), hit = incidentSegs().filter(function (x) { return x.segment_id.toLowerCase() === lv || String(x.name || '').toLowerCase() === lv; })[0];
+      if (hit) { pickSegment(hit.segment_id); return; }
+      if (F.phase === 'endpoint') { A.toast('"' + v + '" is not a segment of this incident. Pick one from the list.'); return; }
+      F._noSegOpen = true;
+      if (!F._noSegNote) F._noSegNote = v; else if (F._noSegNote.indexOf(v) < 0) F._noSegNote += '; ' + v;
+      setNoSegReason('Other');
+      $('scSegSearch').value = '';
+      renderWhere();
+      if (F.lat == null) A.toast('Filed as "Not on a mapped segment" with your note. Tap your spot on the map too: the point is what places it.', 6000);
+      setTimeout(function () { try { $('scNoSegBox').scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {} }, 60);
     });
     $('scSegPicked').addEventListener('click', function (e) { if (e.target.id === 'scSegClear') { F.segment = ''; F.segmentLabel = ''; renderWhere(); } });
     $('scBank').addEventListener('click', function (e) { var b = e.target.closest('.tile'); if (b) { F.bank = F.bank === b.dataset.code ? '' : b.dataset.code; renderWhere(); } });
@@ -1844,12 +2097,40 @@
     window.addEventListener('ref:ready', function () { if (F && F.phase) render(); });
     $('scTileNum').addEventListener('input', function () { var s = cur(); if (s.preset) data()[s.field] = this.value === '' ? '' : Number(this.value); });
     $('scTileNote').addEventListener('input', function () { var s = cur(); if (s.note) data()[s.note.field] = this.value; });
-    $('scTeamId').addEventListener('input', function () { F.team_id = this.value.trim(); });
+    $('scTeamId').addEventListener('input', function () {   // D2: remembered on this phone as it is typed; fills 'Your team' at the end
+      var v = this.value.trim();
+      if (!F.team || F.team === F.team_id) F.team = v;
+      F.team_id = v; A.lsSet('wri_scat_team', v);
+    });
     $('scTeamMembers').addEventListener('input', function () { F.team_members = this.value; });
     $('scExtentTiles').addEventListener('click', function (e) { var b = e.target.closest('.tile'); if (b) onExtentTile(b.dataset.code); });
     $('scExtentNum').addEventListener('input', function () { F.length_surveyed_m = this.value === '' ? '' : Number(this.value); });
     $('scEndGps').addEventListener('click', function () { locate('scEndGps', function (la, lo) { F.end_lat = la; F.end_lon = lo; $('scEndGps').textContent = '📍 End marked ✓'; renderExtent(); }); });
     $('scItemsAdd').addEventListener('click', function () { openItem(cur().items, null); });
+    $('scItemsNone').addEventListener('click', function (e) {   // C3: 'No pits dug' is an answer, not a skip
+      if (!e.target.closest('.tile') || Date.now() - lastGo < 300) return;
+      F.no_pits_dug = F.no_pits_dug === 'yes' ? '' : 'yes';
+      if (F.no_pits_dug) delete F.skipped.pits;
+      renderItems(cur());
+      if (F.no_pits_dug) advanceSoon();
+    });
+    $('scZSame').addEventListener('click', function () {   // B1: the zone / pit at the survey's own point
+      if (F.lat == null || !F.sub) return;
+      var d = data(); d.start_lat = F.lat; d.start_lon = F.lon; d.start_acc = F.acc; cancelGps(false); clearGpsMsgs(); renderZoneGps();
+    });
+    $('scStrHead').addEventListener('click', function (e) {   // D1: oil type answered on the treatment screen; jump to the bank type
+      var j = e.target.closest('[data-jump]');
+      if (j) { var k = screens().map(function (x) { return x.key; }).indexOf(j.dataset.jump); if (k >= 0) go(k); return; }
+      var t = e.target.closest('#scStrOil .tile'); if (!t) return;
+      F.oil_category = t.dataset.code; delete F.skipped.oil_category; renderStr();
+    });
+    document.addEventListener('click', function (e) { if (e.target.closest('[data-gpscancel]')) cancelGps(true); });
+    $('scDraftGo').addEventListener('click', restoreDraft);
+    $('scDraftDrop').addEventListener('click', function () {
+      var b = this;
+      if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again to discard it'; setTimeout(function () { b.dataset.armed = ''; b.textContent = 'Discard'; }, 4000); return; }
+      b.dataset.armed = ''; b.textContent = 'Discard'; clearDraft();
+    });
     $('scItemsList').addEventListener('click', function (e) { var b = e.target.closest('button[data-i]'); if (b) openItem(cur().items, Number(b.dataset.i)); });
     $('scZGps').addEventListener('click', function () { locate('scZGps', function (la, lo, acc) { var d = data(); d.start_lat = la; d.start_lon = lo; d.start_acc = acc == null ? null : Math.round(acc); renderZoneGps(); }); });
     $('scZEndGps').addEventListener('click', function () { locate('scZEndGps', function (la, lo) { var d = data(); d.end_lat = la; d.end_lon = lo; renderZoneGps(); }); });
@@ -1873,9 +2154,10 @@
       var p = F.photos.splice(Number(b.dataset.i), 1)[0]; if (p) URL.revokeObjectURL(p.url); renderPhotos();
     });
     $('scNotes').addEventListener('input', function () { F.notes = this.value; });
-    $('scTeam').addEventListener('input', function () { F.team = this.value.trim(); });
-    $('scName').addEventListener('input', function () { F.name = this.value.trim(); });
-    $('scOrg').addEventListener('input', function () { F.org = this.value.trim(); });
+    // D2: team / name / organisation are remembered on this phone as they are typed (not only on Save)
+    $('scTeam').addEventListener('input', function () { F.team = this.value.trim(); A.lsSet('wri_scat_team', F.team); });
+    $('scName').addEventListener('input', function () { F.name = this.value.trim(); A.lsSet('wri_scat_name', F.name); });
+    $('scOrg').addEventListener('input', function () { F.org = this.value.trim(); A.lsSet('wri_scat_org', F.org); });
     // Endpoint Review screens
     $('scPacketBar').addEventListener('click', function (e) { if (e.target.id === 'scPacketSync') syncPacket(); });
     $('scSegAll').addEventListener('click', function () { F._allSegs = !F._allSegs; renderSegments(); });
@@ -1902,7 +2184,7 @@
     $('scDecPriority').addEventListener('click', function (e) { var b = e.target.closest('.tile'); if (b) onDecisionTile('priority', b.dataset.code); });
     $('scLookTiles').addEventListener('click', function (e) { var b = e.target.closest('.tile'); if (b) onDecisionTile('another_look_condition', b.dataset.code); });
     $('scLookDate').addEventListener('input', function () { F.another_look_date = this.value; });
-    $('scWhatLeft').addEventListener('input', function () { F.what_is_left = this.value; });
+    $('scWhatLeft').addEventListener('input', function () { F.what_is_left = this.value; F._wilTouched = true; });
     ['scCritNote', 'scCritOther'].forEach(function (id) {
       $(id).addEventListener('input', function () { var s = cur(); if (s.section === 'crit') critItem(s.crit).note = this.value; });
     });
@@ -1924,13 +2206,21 @@
     $('scPinBtn').addEventListener('click', submitScatPin);
     $('scPinInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') submitScatPin(); });
     checkPin();
-    window.addEventListener('incident:changed', function () { if (F && F.phase && !F.sub && cur().section === 'where') renderSegments(); });
+    window.addEventListener('incident:changed', function () { if (F && F.phase && !F.sub && cur().section === 'where') renderSegments(); checkDraft(); });
     window.addEventListener('online', loadCfg);
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && apiState.ok !== true && Date.now() - apiState.at > 15000) loadCfg(); });
     $('scApiStatus').addEventListener('click', function (e) { if (e.target.id === 'scApiRetry') { apiState.ok = null; renderApiStatus(); loadCfg(); } });
     // survey type tabs live at the top of the questions (desktop: top of the right panel), not in the header
     var mainEl = document.querySelector('main.view[data-view="scat"]');
     if (mainEl) mainEl.insertBefore($('scPhaseTabs'), mainEl.firstChild);
+    // A2: any answer / typing / map tap on a record marks it touched and schedules the autosave
+    var touch = function (e) {
+      if (!F || !F.phase || done || e.target.closest('#scDoneSame, #scDoneNew, #scDraftBox, #scPhaseTabs, #scPhaseTiles, #scSave, #scPinBox')) return;
+      F._touched = true; saveDraftSoon();
+    };
+    if (mainEl) { mainEl.addEventListener('click', touch); mainEl.addEventListener('input', touch); }
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') saveDraft(); });   // pocketed / app switched
+    window.addEventListener('pagehide', saveDraft);
     deskSplit();
     setupDrone();
     setupDronePhotos();
@@ -1938,7 +2228,8 @@
     loadCfg().then(function () { if (SPLIT) { initMap(); drawSegLines(); } });
     window.addEventListener('online', function () { if (SPLIT) setTimeout(function () { initMap(); drawSegLines(); }, 1500); });
     go(0);
+    checkDraft();
   }
-  window.ScatUI = { render: function () { render(); } };
+  window.ScatUI = { render: function () { render(); }, segName: function (id) { return id ? segName(id) : ''; } };
   document.addEventListener('DOMContentLoaded', boot);
 })();

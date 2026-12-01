@@ -13,7 +13,13 @@
 
   // ---------- helpers scat-ui.js expects on WRIApp ----------
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  function toast(msg, ms) { var t = $('toast'); t.textContent = msg; t.classList.remove('hidden'); clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.add('hidden'); }, ms || 3500); }
+  function toast(msg, ms) {
+    var t = $('toast'); t.textContent = msg; t.classList.remove('hidden');
+    // QA run 3 D4: never over the Back / Skip / Next row -- sit just above it wherever it is on screen
+    var nav = document.querySelector('.snav'), r = nav && nav.offsetParent !== null ? nav.getBoundingClientRect() : null;
+    t.style.bottom = r && r.top > 60 && r.top < window.innerHeight ? Math.max(16, Math.round(window.innerHeight - r.top + 8)) + 'px' : '';
+    clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.add('hidden'); }, ms || 3500);
+  }
   function busy(btn, on, label) {   // WRI rule: every button shows it's working until the work answers
     if (on) { btn._label = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spin"></span>' + esc(label || 'Working…'); }
     else { btn.disabled = false; if (btn._label != null) btn.innerHTML = btn._label; }
@@ -38,9 +44,12 @@
   }
   function recordTitle(r) {
     var f = r.fields || {};
-    if (f.record_type === 'scat_survey') return 'SCAT survey: ' + (f.segment_id || 'no segment') + (f.zones ? ' · ' + f.zones.length + ' zone(s)' : '');
-    if (f.record_type === 'endpoint_review') return 'Endpoint review: ' + (f.segment_id || 'no segment') + ' · ' + ({ met: 'meets', not_met: 'needs another pass', another_look: 'come back later' }[f.decision] || f.decision || '');
-    return 'SCAT recon: ' + (f.segment_id || 'no segment') + (f.priority ? ' · ' + f.priority + ' priority' : '');
+    // QA run 3 A8: crews only see the short segment name (COL-50.5-LB-A), never the key (Colorado-LB-081292).
+    // New records carry seg_name; older ones are looked up in the segment list (the key only if it isn't known).
+    var seg = f.seg_name || (f.segment_id && window.ScatUI && ScatUI.segName ? ScatUI.segName(f.segment_id) : f.segment_id) || 'no segment';
+    if (f.record_type === 'scat_survey') return 'SCAT survey: ' + seg + (f.zones ? ' · ' + f.zones.length + ' zone(s)' : '');
+    if (f.record_type === 'endpoint_review') return 'Endpoint review: ' + seg + ' · ' + ({ met: 'meets', not_met: 'needs another pass', another_look: 'come back later' }[f.decision] || f.decision || '');
+    return 'SCAT recon: ' + seg + (f.priority ? ' · ' + f.priority + ' priority' : '');
   }
 
   // ---------- incidents (from the Recon config, cached on the phone) ----------
