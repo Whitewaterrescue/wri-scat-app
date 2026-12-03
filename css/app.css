@@ -429,6 +429,9 @@ html.auth-pending body > *:not(#authGate):not(script) { display: none !important
 .authcard .btn { width: 100%; min-height: 48px; font-size: 16px; }
 .authlogo { height: 64px; }
 .autherr { color: #ffb4b4; }
+/* QA run 5 (R5-P2-01): no incident PIN on this phone = only the PIN card shows (no segments without it) */
+main.needpin #scPinBox ~ *, main.needpin #scPhaseTabs, main.needpin #scPhaseBar, main.needpin .dleft { display: none !important; }
+main.needpin #scPinBox { margin-top: 16px; }
 .authbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 8px 16px; padding: 12px 14px; border-radius: 10px; background: #5c1416; color: #fff; font-size: 15px; }
 .authbar span { flex: 1 1 200px; }
 .authbar .btn { min-height: 44px; }

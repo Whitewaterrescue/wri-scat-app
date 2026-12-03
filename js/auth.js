@@ -75,7 +75,8 @@
   function showGate(msg) {
     var gate = el('authGate'); if (!gate) return;
     gate.classList.remove('hidden');
-    var emb = window.top !== window;
+    var emb = false;   // only when an ANCESTOR frame is the WRI Field App's own site (not any frame, not the QA frame)
+    try { emb = window.top !== window && Array.prototype.some.call(location.ancestorOrigins || [], function (o) { return o === CALLBACK_ORIGIN; }); } catch (e) {}
     var m = el('authMsg'); if (m) { m.textContent = msg || ''; m.classList.toggle('hidden', !msg); }
     var e = el('authEmbedded'); if (e) e.classList.toggle('hidden', !emb);
     clearInterval(poll);

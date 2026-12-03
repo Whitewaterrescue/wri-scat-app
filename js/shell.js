@@ -247,7 +247,8 @@
     window.addEventListener('auth:changed', function () { Store.kvSet('auth_needed', false).then(refreshStatus); });
     window.addEventListener('outbox:changed', refreshStatus);
     if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', function (e) { if (e.data && e.data.type === 'outbox:changed') refreshStatus(); });
-    window.addEventListener('online', wakeKick);
+    // QA run 5 (R5-P3-01): refresh the banner the moment signal returns, and again once the upload has run
+    window.addEventListener('online', function () { refreshStatus(); wakeKick(); setTimeout(refreshStatus, 20000); });
     window.addEventListener('offline', refreshStatus);
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }

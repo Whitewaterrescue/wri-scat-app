@@ -194,7 +194,7 @@
     var st = sticky();
     var f = { i: 0, sub: null, segment: '', segmentLabel: '', bank: '', lat: null, lon: null, acc: null, captured: Date.now(), photos: [], skipped: {},
               no_segment_reason: '', _noSegNote: '', rid: A.uuid(),   // rid = the record's id from the start, so a saved record's draft is recognisable (A2)
-              team: A.lsGet('wri_scat_team') || '', name: A.lsGet('wri_scat_name') || '', org: A.lsGet('wri_scat_org') || '', notes: '' };
+              team: A.lsGet('wri_scat_team') || '', org: A.lsGet('wri_scat_org') || '', notes: '' };
     var p = F ? F.phase : phase();   // '' until the phone has chosen: the chooser screen shows
     if (p === 'recon') {
       Object.assign(f, { phase: 'recon', oil: '', extent: '', trend: '', access: '', hazards: [], hazardNote: '', priority: '' });
@@ -392,7 +392,7 @@
     }).join('') || (all.length ? '<div class="hint">No segment matches. Try a road or bridge name, or tap your spot on the map.</div>'
                    : ep && mode === 'ready' ? '<div class="hint">Nothing is ready for review yet: no segment is marked treated. Pick Surveyed or All above to review anyway.</div>'
                    : ep && !F._allSegs ? '<div class="hint">No surveyed segments on this phone yet. Pull the packet above, or show all segments.</div>'
-                                : '<div class="hint">No segment list yet: open this tab once with signal, or type the segment ID.</div>');
+                                : '<div class="hint">' + A.esc(imapMsg || 'No segment list yet: open this tab once with signal, or type the segment ID.') + '</div>');
     $('scSegAll').classList.add('hidden');   // the Endpoint filter chips replace it
     drawSegLines();   // the map colours follow the endpoint filter
     $('scSegAll').textContent = F._allSegs ? 'Show only surveyed segments' : 'Show all segments';
@@ -1453,7 +1453,7 @@
     if (s.section === 'rzone') renderRZone(s);
     if (s.section === 'rpit') renderRPit(s);
     if (s.section === 'decision') renderDecision();
-    if (s.section === 'notes') { $('scNotes').value = F.notes; $('scTeam').value = F.team || F.team_id || ''; $('scName').value = F.name; $('scOrg').value = F.org; }
+    if (s.section === 'notes') { $('scNotes').value = F.notes; $('scTeam').value = F.team || F.team_id || ''; $('scOrg').value = F.org; }
     if (s.section === 'review') renderReview();
   }
   function showPhase() {
@@ -1625,7 +1625,8 @@
         row('Oil type', F.oil_category ? label('oil_category', F.oil_category) : '', sk.oil_category, 'oil_category') +
         row('Recommend', F.str.recommended.join(' · ') + (F.str.rationale ? ' · ' + F.str.rationale : ''), sk.str, 'str');
     }
-    html += row('Notes', F.notes, sk.notes, 'notes') + row('Who', [F.name, F.team, F.org].filter(Boolean).join(' · '), false, 'notes');
+    var who = (window.Auth && Auth.current && Auth.current()) || null;
+    html += row('Notes', F.notes, sk.notes, 'notes') + row('Who', [who && who.username ? who.username.replace(/_wrienviro$/i, '') + ' (signed in)' : '', F.team, F.org].filter(Boolean).join(' · '), false, 'notes');
     $('scReview').innerHTML = html;
   }
   /** A tap on 'Check and save': a zone / pit title opens its steps here; a step or a line opens that question. */
@@ -1648,13 +1649,12 @@
     var b = $('scSave'); A.busy(b, true, 'Saving…');
     saving = true; clearTimeout(draftT);   // A2: no autosave from here on; the draft is cleared once the record is on the phone
     if (F.team) A.lsSet('wri_scat_team', F.team);
-    if (F.name) A.lsSet('wri_scat_name', F.name);
     if (F.org) A.lsSet('wri_scat_org', F.org);
     var fields = { record_type: F.phase === 'recon' ? 'recon' : F.phase === 'endpoint' ? 'endpoint_review' : 'scat_survey', schema_version: '1',
       segment_id: F.segment, no_segment_reason: F.segment ? '' : F.no_segment_reason,
       seg_name: F.segment ? segName(F.segment) : '',   // A8: what crews see (Saved list); segment_id stays the key
       bank_side: F.bank, lat: F.lat, lon: F.lon, gps_acc_m: F.acc, captured_at: F.captured,
-      team: F.team, user: F.name, organization: F.org, notes: F.notes, skipped: Object.keys(F.skipped) };
+      team: F.team, organization: F.org, notes: F.notes, skipped: Object.keys(F.skipped) };
     if (F.phase === 'recon') {
       Object.assign(fields, { oil_present: F.oil, oil_extent: F.extent, water_trend: F.trend, access: F.access, hazards: F.hazards.slice(), hazard_note: F.hazardNote, priority: F.priority });
     } else if (F.phase === 'endpoint') {
@@ -1823,9 +1823,19 @@
   function checkPin() {
     if (!SCOPE || !CONFIG.SCAT_API) { $('scPinBox').classList.add('hidden'); return; }
     Promise.all([Outbox.scopedPinFor(SCOPE), Outbox.needsScopedPin(SCOPE)]).then(function (a) {
-      var show = !a[0] || a[1] > 0;
+      var have = !!a[0], waiting = a[1] || 0, show = !have || waiting > 0;
       $('scPinBox').classList.toggle('hidden', !show);
-      if (show) $('scPinMsg').textContent = a[1] > 0 ? 'The incident PIN is wrong or has changed: ' + a[1] + ' record(s) are waiting. Enter the current incident PIN.' : 'Enter the incident PIN.';
+      // QA run 5 (R5-P2-01): no PIN = no segments (they load with sign-in + PIN), so nothing else is usable yet --
+      // the PIN is the first step after signing in, not something discovered at the end of a record
+      var main = $('scPinBox').closest('main'); if (main) main.classList.toggle('needpin', !have);
+      if (!show) return;
+      // R5-P2-02: "wrong or has changed" only when a PIN WAS entered and the server refused it
+      $('scPinMsg').textContent = !have
+        ? (waiting ? 'Enter the incident PIN: ' + waiting + ' saved record(s) are waiting for it.' : 'Enter the incident PIN to start.')
+        : 'The incident PIN is wrong or has changed: ' + waiting + ' record(s) are waiting. Enter the current incident PIN.';
+      $('scPinSub').textContent = have ? 'Ask your crew lead for the current PIN.'
+        : 'Your crew lead has it. It unlocks this incident\u2019s segments and sends your records.';
+      if (!have) { var inp = $('scPinInput'); if (inp && document.activeElement !== inp) try { inp.focus({ preventScroll: true }); } catch (e) {} }
     });
   }
   function submitScatPin() {
@@ -2274,7 +2284,6 @@
     $('scNotes').addEventListener('input', function () { F.notes = this.value; });
     // D2: team / name / organisation are remembered on this phone as they are typed (not only on Save)
     $('scTeam').addEventListener('input', function () { F.team = this.value.trim(); A.lsSet('wri_scat_team', F.team); });
-    $('scName').addEventListener('input', function () { F.name = this.value.trim(); A.lsSet('wri_scat_name', F.name); });
     $('scOrg').addEventListener('input', function () { F.org = this.value.trim(); A.lsSet('wri_scat_org', F.org); });
     // Endpoint Review screens
     $('scPacketBar').addEventListener('click', function (e) { if (e.target.id === 'scPacketSync') syncPacket(); });
