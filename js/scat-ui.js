@@ -339,7 +339,11 @@
   function showFollowUp(id) { var el = $(id); if (el && !el.classList.contains('hidden')) setTimeout(function () { try { el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {} }, 60); }
 
   // ---------- where ----------
-  function segments() { return (cfg && cfg.segments) || []; }
+  // AGOL sign-in plan (2026-12-03): segments + map are no longer in the public ?api=config. They come per incident
+  // from the signed-in, PIN-checked 'scat_config' call (loadIncidentMap) and are kept per incident for offline use.
+  var imap = null, imapMsg = '', imapBusy = false;
+  function imapFor() { return imap && S.incident && imap.incident_id === String(S.incident.incident_id) ? imap : null; }
+  function segments() { var m = imapFor(); return (m && m.segments) || []; }
   /* The incident's segments (QA run 3, 2026-12-01): a reach tagged to this incident always shows. Untagged reaches
    * (pre-planning, or tagged to a closed incident -- the API sends '' for both) show only while the incident has
    * no reach of its own: with five old test reaches untagged, a new incident listed every one of them. */
@@ -605,7 +609,7 @@
   }
   var REF_LAYERS = ['https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer',
                     'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer'];
-  function mapCfg() { return (cfg && cfg.map) || {}; }
+  function mapCfg() { var m = imapFor(); return (m && m.map) || {}; }
   function drawingInfo(name) { return (mapCfg().style || {})[name] || null; }
   function labelsFrom(di) {
     return ((di && di.labelingInfo) || []).map(function (l) { try { return AG.LabelClass.fromJSON(l); } catch (e) { return null; } }).filter(Boolean);
@@ -682,23 +686,26 @@
     window.addEventListener('incident:changed', function () { if (ovl) ovl.refresh(); });
   }
   /** Centerline + mile markers, styled with their layers' own drawingInfo (as in the web map). */
+  var ctxLyrs = [];
   function addContextLayers() {
+    ctxLyrs.forEach(function (l) { try { map.remove(l); } catch (e) {} }); ctxLyrs = [];
     var mc = mapCfg(), sr = { wkid: 4326 };
     var cl = mc.centerline || [];
     if (cl.length && drawingInfo('centerline')) {
-      map.add(new AG.FeatureLayer({ title: 'Centerline', objectIdField: 'oid', geometryType: 'polyline', spatialReference: sr,
+      ctxLyrs.push(new AG.FeatureLayer({ title: 'Centerline', objectIdField: 'oid', geometryType: 'polyline', spatialReference: sr,
         fields: [{ name: 'oid', type: 'oid' }],
         source: cl.map(function (paths, i) { return { geometry: { type: 'polyline', paths: paths, spatialReference: sr }, attributes: { oid: i + 1 } }; }),
         renderer: AG.rendererJson.fromJSON(drawingInfo('centerline').renderer) }));
     }
     var mk = mc.markers || [];
     if (mk.length && drawingInfo('markers')) {
-      map.add(new AG.FeatureLayer({ title: 'River miles', objectIdField: 'oid', geometryType: 'point', spatialReference: sr,
+      ctxLyrs.push(new AG.FeatureLayer({ title: 'River miles', objectIdField: 'oid', geometryType: 'point', spatialReference: sr,
         fields: [{ name: 'oid', type: 'oid' }, { name: 'mile', type: 'double' }, { name: 'label', type: 'string' }],
         source: mk.map(function (m, i) { return { geometry: { type: 'point', longitude: m.lon, latitude: m.lat }, attributes: { oid: i + 1, mile: m.mile, label: m.label || String(m.mile) } }; }),
         renderer: AG.rendererJson.fromJSON(drawingInfo('markers').renderer),
         labelingInfo: labelsFrom(drawingInfo('markers')), labelsVisible: true }));
     }
+    ctxLyrs.forEach(function (l, i) { map.add(l, i); });   // under the segments + your point
   }
   /** Segments as a client-side FeatureLayer with the segment layer's live renderer + labels. */
   function drawSegLines() {
@@ -707,7 +714,7 @@
     // Endpoint Review: colour by ready / surveyed / other instead of the web map's style
     var ep = F && F.phase === 'endpoint' && window.ScatPacket, ready = {}, surveyed = {};
     if (ep) { ready = epReadySet(); ScatPacket.reviewableIds().forEach(function (id) { surveyed[id] = 1; }); }
-    var key = (S.incident && S.incident.incident_id || '') + '|' + (cfg && cfg.version || '') + '|' + segs.length +
+    var key = (S.incident && S.incident.incident_id || '') + '|' + ((imapFor() || {}).version || '') + '|' + segs.length +
               (ep ? '|ep:' + Object.keys(ready).sort().join(',') + '/' + Object.keys(surveyed).length : '');
     if (key !== segKey) {
       segKey = key;
@@ -1828,7 +1835,7 @@
     A.busy(b, true, 'Checking…');
     Store.deviceId().then(function (device) { return Api.post('pin', { pin: pin, device: device }, 20000, CONFIG.SCAT_API); }).then(function () {
       A.busy(b, false); A.toast('Incident PIN accepted.');
-      return done().then(function () { if (F && F.phase === 'endpoint' && S.incident) syncPacket(); });
+      return done().then(function () { loadIncidentMap(); if (F && F.phase === 'endpoint' && S.incident) syncPacket(); });
     }, function (e) {
       A.busy(b, false);
       if (e.code === 'pin_invalid' || e.code === 'pin_locked') { $('scPinMsg').textContent = e.message; return; }
@@ -1980,10 +1987,10 @@
   function renderApiStatus() {
     var el = $('scApiStatus'); if (!el) return;
     if (!CONFIG.SCAT_API) { el.textContent = ''; return; }
-    var n = (cfg && cfg.segments) ? cfg.segments.length : 0, lists = cfg && cfg.lists ? Object.keys(cfg.lists).length : 0;
+    var n = segments().length, lists = cfg && cfg.lists ? Object.keys(cfg.lists).length : 0;
     var tail = String(CONFIG.SCAT_API).replace(/^.*\/s\//, '…/').slice(0, 14) + '…' + String(CONFIG.SCAT_API).slice(-5);
     // success stays quiet (Caleb 2026-11-20: crews don't need 'Lists loaded'); only a failure shows
-    if (apiState.ok === true) el.innerHTML = '';
+    if (apiState.ok === true) el.innerHTML = imapMsg ? '<span style="color:#ff9a9d">' + A.esc(imapMsg) + '</span>' : '';
     else if (apiState.ok === false) el.innerHTML = '<span style="color:#ff9a9d">Could not load the SCAT lists from ' + A.esc(tail) + ': ' + A.esc(apiState.msg) + '</span> <button class="link" id="scApiRetry" type="button">Retry</button>';
     else el.innerHTML = cfg ? '' : 'Loading the SCAT lists…';
   }
@@ -2007,6 +2014,35 @@
         renderApiStatus();
       }).catch(function (e) { apiState.ok = false; apiState.msg = e && e.message ? e.message : String(e); renderApiStatus(); });
     }).catch(function () {});
+  }
+
+  /** This incident's segments + map (signed in + incident PIN). Cached per incident in IndexedDB for offline use. */
+  function loadIncidentMap() {
+    if (!S.incident || !CONFIG.SCAT_API) return Promise.resolve();
+    var id = String(S.incident.incident_id);
+    var apply = function (d) {
+      if (!S.incident || String(S.incident.incident_id) !== id) return;
+      var changed = !imap || imap.incident_id !== id || imap.version !== d.version;
+      imap = d;
+      if (!changed) return;
+      if (view) { addContextLayers(); drawSegLines(); }
+      if (F && F.phase && !F.sub && cur().section === 'where') renderSegments();
+    };
+    return Store.kvGet('imap_' + id).then(function (c) {
+      if (c) apply(c);
+      if (!navigator.onLine || imapBusy) return;
+      return Promise.all([Outbox.scopedPinFor(SCOPE), Store.deviceId()]).then(function (a) {
+        if (!a[0]) { imapMsg = segments().length ? '' : 'Enter the incident PIN to load this incident’s segments.'; return; }
+        imapBusy = true;
+        return Api.post('scat_config', { pin: a[0], device: a[1], incident_id: id }, 60000, CONFIG.SCAT_API).then(function (d) {
+          imapMsg = ''; apply(d); return Store.kvSet('imap_' + id, d);
+        }, function (e) {
+          imapMsg = e.code === 'auth_required' ? 'Sign in with ArcGIS to load this incident’s segments.'
+            : e.code === 'pin_invalid' ? 'The incident PIN is wrong or has changed. Enter the current PIN to load the segments.'
+            : 'Could not load this incident’s segments: ' + (e.message || e.code);
+        }).then(function () { imapBusy = false; });
+      });
+    }).catch(function () {}).then(renderApiStatus);
   }
 
   // ---------- Drone SCAT (Caleb 2026-11-24) ----------
@@ -2295,9 +2331,15 @@
     $('scPinBtn').addEventListener('click', submitScatPin);
     $('scPinInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') submitScatPin(); });
     checkPin();
-    window.addEventListener('incident:changed', function () { if (F && F.phase && !F.sub && cur().section === 'where') renderSegments(); checkDraft(); });
+    window.addEventListener('incident:changed', function () { if (F && F.phase && !F.sub && cur().section === 'where') renderSegments(); checkDraft(); loadIncidentMap(); });
+    window.addEventListener('auth:renewed', function () { loadIncidentMap(); });
+    window.addEventListener('online', function () { loadIncidentMap(); });
     window.addEventListener('online', loadCfg);
-    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && apiState.ok !== true && Date.now() - apiState.at > 15000) loadCfg(); });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState !== 'visible') return;
+      if (apiState.ok !== true && Date.now() - apiState.at > 15000) loadCfg();
+      if (imapMsg || !segments().length) loadIncidentMap();
+    });
     $('scApiStatus').addEventListener('click', function (e) { if (e.target.id === 'scApiRetry') { apiState.ok = null; renderApiStatus(); loadCfg(); } });
     // survey type tabs live at the top of the questions (desktop: top of the right panel), not in the header
     var mainEl = document.querySelector('main.view[data-view="scat"]');
@@ -2314,7 +2356,7 @@
     setupDrone();
     setupDronePhotos();
     setupQaPhotos();
-    loadCfg().then(function () { if (SPLIT) { initMap(); drawSegLines(); } });
+    loadCfg().then(function () { return loadIncidentMap(); }).then(function () { if (SPLIT) { initMap(); drawSegLines(); } });
     window.addEventListener('online', function () { if (SPLIT) setTimeout(function () { initMap(); drawSegLines(); }, 1500); });
     go(0);
     checkDraft();
