@@ -109,7 +109,8 @@
       var waiting = s.queued, bn = $('banner');
       $('savedCount').textContent = (waiting + s.needs_pin_scoped + s.failed) ? '(' + (waiting + s.needs_pin_scoped + s.failed) + ')' : '';
       bn.className = 'banner';
-      if (s.needs_pin_scoped) { bn.classList.add('red'); bn.textContent = s.needs_pin_scoped + ' saved record(s) waiting for the incident PIN — enter it below'; bn.dataset.act = 'pin'; }
+      if (s.auth_needed) { bn.classList.add('red'); bn.textContent = waiting + ' saved record(s) waiting — sign in with ArcGIS to upload them (tap here)'; bn.dataset.act = 'signin'; }
+      else if (s.needs_pin_scoped) { bn.classList.add('red'); bn.textContent = s.needs_pin_scoped + ' saved record(s) waiting for the incident PIN — enter it below'; bn.dataset.act = 'pin'; }
       else if (s.failed) { bn.classList.add('red'); bn.textContent = s.failed + ' saved record(s) need attention — tap to see'; bn.dataset.act = 'list'; }
       else if (waiting) {
         bn.classList.add('amber');
@@ -231,6 +232,7 @@
       }).then(function () { return Outbox.drain(); }).then(function () { busy(b, false); renderSaved(); refreshStatus(); });
     });
     $('banner').addEventListener('click', function () {
+      if (this.dataset.act === 'signin') { Auth.signIn(); return; }
       if (this.dataset.act === 'pin') { var p = $('scPinInput'); if (p) { window.scrollTo(0, 0); p.focus(); } }
       else { $('savedOverlay').classList.remove('hidden'); renderSaved(); }
     });
@@ -241,6 +243,8 @@
     $('a2hsDismiss').addEventListener('click', function () { lsSet('wri_scat_a2hs', '1'); $('a2hsCard').classList.add('hidden'); });
     try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
 
+    window.addEventListener('auth:renewed', function () { Store.kvSet('auth_needed', false).then(wakeKick); });
+    window.addEventListener('auth:changed', function () { Store.kvSet('auth_needed', false).then(refreshStatus); });
     window.addEventListener('outbox:changed', refreshStatus);
     if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', function (e) { if (e.data && e.data.type === 'outbox:changed') refreshStatus(); });
     window.addEventListener('online', wakeKick);
@@ -258,5 +262,6 @@
 
   window.WRIApp = { S: S, $: $, esc: esc, toast: toast, busy: busy, uuid: uuid, localNow: localNow, lsGet: lsGet, lsSet: lsSet, downscale: downscale,
     refreshStatus: function () { return refreshStatus(); }, kick: function () { kick(); }, recordTitle: recordTitle };
-  document.addEventListener('DOMContentLoaded', boot);
+  // AGOL sign-in first (js/auth.js): boot only once signed in
+  document.addEventListener('DOMContentLoaded', function () { Auth.whenSignedIn(boot); });
 })();

@@ -419,3 +419,14 @@ input.bad { border-color: #f0a500; }
 .draftbtns .btn { flex: 1; }
 /* B1: the map moved into the zone / pit / survey-end steps on phones */
 .mapslot .map-wrap { margin-top: 8px; }
+
+/* AGOL sign-in gate (js/auth.js, 2026-12-03): signed out = only the gate is visible */
+html.auth-pending body > *:not(#authGate):not(script) { display: none !important; }
+.authgate { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--bg, #2b2d2d); }
+.authcard { max-width: 380px; width: 100%; text-align: center; display: flex; flex-direction: column; gap: 14px; align-items: center; }
+.authcard h2 { margin: 0; font-size: 22px; }
+.authcard p { margin: 0; font-size: 16px; line-height: 1.4; }
+.authcard .btn { width: 100%; min-height: 48px; font-size: 16px; }
+.authlogo { height: 64px; }
+.autherr { color: #ffb4b4; }
+#authUser { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

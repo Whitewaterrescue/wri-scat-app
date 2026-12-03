@@ -39,17 +39,38 @@
     });
   }
 
+  /** The signed-in user's ArcGIS token: the page asks Auth (re-reads the Field App session); the service worker
+   *  has no localStorage, so it reads the copy Auth keeps in IndexedDB. Expired / missing -> null. */
+  function agolAuth() {
+    if (g.Auth && g.Auth.current) return Promise.resolve(g.Auth.current());
+    if (!g.Store) return Promise.resolve(null);
+    return Store.kvGet('agol_auth').then(function (a) {
+      return a && a.token && a.expiresAt - Date.now() > 60000 ? a : null;
+    }, function () { return null; });
+  }
+
   g.Api = {
     getConfig: function () {
       return call(CONFIG.API_URL + '?api=config', { method: 'GET', redirect: 'follow' }, 30000);
     },
     // url: another app's API (each form posts to the Apps Script that owns its data); default = Recon
     post: function (action, payload, timeoutMs, url) {
-      return call(url || CONFIG.API_URL, {
-        method: 'POST', redirect: 'follow',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action: action, payload: payload })
-      }, timeoutMs || 45000);
-    }
+      var target = url || CONFIG.API_URL;
+      // AGOL sign-in (Caleb 2026-12-03): every SCAT API call carries the user's ArcGIS token (verified server-side,
+      // gas/ScatAuth.gs). Only the SCAT API gets it -- never another app's backend.
+      var scat = target !== CONFIG.API_URL;
+      return (scat ? agolAuth() : Promise.resolve(null)).then(function (a) {
+        var body = scat ? Object.assign({}, payload, { agol_token: a ? a.token : '' }) : payload;
+        return call(target, {
+          method: 'POST', redirect: 'follow',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: action, payload: body })
+        }, timeoutMs || 45000).catch(function (e) {
+          if (e.code === 'auth_required' && g.Auth && a) g.Auth.rejected(a.token);
+          throw e;
+        });
+      });
+    },
+    agolAuth: function () { return agolAuth(); }
   };
 })(self);

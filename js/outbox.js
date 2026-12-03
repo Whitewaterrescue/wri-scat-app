@@ -92,7 +92,7 @@
           if (p.status === 'queued' && open[p.recon_id]) s.photos_waiting++;
           if (p.status === 'failed') s.photos_failed++;
         });
-        return s;
+        return Store.kvGet('auth_needed').then(function (f) { s.auth_needed = !!f && (s.queued > 0); return s; }, function () { return s; });
       });
     },
 
@@ -212,6 +212,13 @@
       due = due.filter(function (r) { return !!pinOf(r); });
       var park = Promise.all(parked.map(function (r) { r.status = 'needs_pin'; return Store.put('records', r); }));
       if (!due.length) return park;
+      // AGOL sign-in (2026-12-03): no valid sign-in = nothing can upload; records stay queued (not failed) and the
+      // banner asks for a sign-in. Only kinds that post to the SCAT API need it (all SCAT kinds do).
+      var authCheck = Api.agolAuth().then(function (au) {
+        if (au) return Store.kvSet('auth_needed', false);
+        stop = true; return Store.kvSet('auth_needed', true);
+      });
+      park = Promise.all([park, authCheck]);
       // A vessel trip's steps must land in order (board before disembark before return):
       // once one step of a trip fails, the rest of that trip waits for the next drain.
       var blockedTrip = {};
@@ -237,6 +244,10 @@
                   x.status = 'needs_pin'; x.last_error = e.message; return Store.put('records', x);
                 }));
               });
+            }
+            if (e.code === 'auth_required' || e.code === 'auth_forbidden') {   // sign in again: everything waits, nothing fails
+              stop = true; r.last_error = e.message;
+              return Store.kvSet('auth_needed', true).then(function () { return Store.put('records', r); });
             }
             if (e.offline) {   // no signal (the phone says it is offline): not this record's fault -- no backoff, stop and wait for signal
               stop = true; r.last_error = 'No signal';

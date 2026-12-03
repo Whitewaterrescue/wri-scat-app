@@ -24,7 +24,7 @@ var SHELL = [
   './', './index.html', './manifest.json', './assets/wri-logo.png',
   './assets/icons/icon-192.png', './assets/icons/icon-512.png',
   './css/app.css?v=' + APP_VERSION,
-  './js/config.js?v=' + APP_VERSION, './js/store.js?v=' + APP_VERSION, './js/api.js?v=' + APP_VERSION,
+  './js/config.js?v=' + APP_VERSION, './js/store.js?v=' + APP_VERSION, './js/api.js?v=' + APP_VERSION, './js/auth.js?v=' + APP_VERSION,
   './js/outbox.js?v=' + APP_VERSION, './js/forms.js?v=' + APP_VERSION, './js/shell.js?v=' + APP_VERSION,
   './js/scat-ref.js?v=' + APP_VERSION, './js/scat-packet.js?v=' + APP_VERSION, './js/overlays.js?v=' + APP_VERSION, './js/scat-ui.js?v=' + APP_VERSION
 ];

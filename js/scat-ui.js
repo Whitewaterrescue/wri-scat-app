@@ -2320,5 +2320,6 @@
     checkDraft();
   }
   window.ScatUI = { render: function () { render(); }, segName: function (id) { return id ? segName(id) : ''; } };
-  document.addEventListener('DOMContentLoaded', boot);
+  // AGOL sign-in first (js/auth.js): boot only once signed in
+  document.addEventListener('DOMContentLoaded', function () { Auth.whenSignedIn(boot); });
 })();

@@ -11,8 +11,20 @@
   <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
   <!-- ?v= stamps = APP_VERSION in sw.js; bump both together -->
   <link rel="stylesheet" href="css/app.css?v=2026-12-01-20">
+  <!-- AGOL sign-in gate (js/auth.js): nothing shows until signed in -->
+  <script>document.documentElement.classList.add('auth-pending');</script>
 </head>
 <body>
+  <div class="authgate hidden" id="authGate">
+    <div class="authcard">
+      <img src="assets/wri-logo.png" alt="WRI" class="authlogo">
+      <h2>WRI SCAT</h2>
+      <p>Sign in with your WRI ArcGIS account to see incident segments and records.</p>
+      <button class="btn btn-next" id="authSignIn" type="button">Sign in with ArcGIS</button>
+      <p class="hint hidden" id="authEmbedded">Opened inside the WRI Field App? Sign in there and this page continues by itself.</p>
+      <p class="hint autherr hidden" id="authMsg"></p>
+    </div>
+  </div>
   <header class="header">
     <img src="assets/wri-logo.png" alt="WRI" class="logo">
     <!-- survey type tabs (Caleb 2026-11-20): shown once a type is picked; same format as the SCAT Shoreline page tabs -->
@@ -23,6 +35,7 @@
     </nav>
     <div class="hright">
       <h1 id="viewTitle" class="hinc"></h1>
+      <button class="hdr-btn hidden" id="authUser" type="button"></button>
       <button class="hdr-btn" id="savedBtn" type="button">Saved <span id="savedCount"></span></button>
       <!-- embedded in the WRI SCAT Shoreline page (?embed=1): back to its entry card -->
       <!-- desktop: Drone = this survey beside the WRI drone live stream (drone.html); there: Exit drone -->
@@ -338,6 +351,7 @@
   <script src="js/config.js?v=2026-12-01-20"></script>
   <script src="js/store.js?v=2026-12-01-20"></script>
   <script src="js/api.js?v=2026-12-01-20"></script>
+  <script src="js/auth.js?v=2026-12-01-20"></script>
   <script src="js/outbox.js?v=2026-12-01-20"></script>
   <script src="js/forms.js?v=2026-12-01-20"></script>
   <script src="js/shell.js?v=2026-12-01-20"></script>
