@@ -43,7 +43,7 @@
     if (!a || !a.token || a.token === badToken || !(a.expiresAt - Date.now() > MIN_LEFT_MS)) return null;
     return { token: a.token, username: a.username || '', expiresAt: a.expiresAt, source: 'popup' };
   }
-  function find() { return fromExb() || fromOwn(); }
+  function find() { return fromExb() || fromOwn() || (typeof fromParent === 'function' ? fromParent() : null); }
 
   /** Publish the active sign-in to IndexedDB (service worker) and the header. */
   function adopt(a) {
@@ -77,7 +77,7 @@
     var m = el('authMsg'); if (m) { m.textContent = msg || ''; m.classList.toggle('hidden', !msg); }
     var e = el('authEmbedded'); if (e) e.classList.toggle('hidden', !emb);
     clearInterval(poll);
-    poll = setInterval(function () { var a = find(); if (a) { clearInterval(poll); adopt(a); open(); } }, 2000);
+    poll = setInterval(function () { askParent(); var a = find(); if (a) { clearInterval(poll); adopt(a); open(); } }, 2000);
   }
 
   function signIn() {
@@ -114,6 +114,24 @@
     if (!opened) open();
     else try { window.dispatchEvent(new CustomEvent('auth:renewed')); } catch (x) {}
   });
+  // Embedded in the WRI SCAT Shoreline page (an Apps Script frame): that page signed in already and hands us its
+  // token on request (only from a *.googleusercontent.com frame, only to our parent). Kept in memory for this load.
+  var parentAuth = null;
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (!d || d.type !== 'wri-agol-token' || !d.token || e.source !== window.parent) return;
+    var okOrigin = false; try { okOrigin = /\.googleusercontent\.com$/.test(new URL(e.origin).hostname); } catch (x) {}
+    if (!okOrigin) return;
+    var exp = Number(d.expiresAt) || Date.now() + 20 * 60000;
+    if (exp - Date.now() < MIN_LEFT_MS) return;
+    parentAuth = { token: String(d.token), username: String(d.username || ''), expiresAt: exp, source: 'page' };
+    if (parentAuth.token === badToken) { parentAuth = null; return; }
+    adopt(parentAuth);
+    if (!opened) { clearInterval(poll); open(); }
+  });
+  function askParent() { if (window.parent !== window) try { window.parent.postMessage({ type: 'wri-agol-token-request' }, '*'); } catch (e) {} }
+  function fromParent() { return parentAuth && parentAuth.token !== badToken && parentAuth.expiresAt - Date.now() > MIN_LEFT_MS ? parentAuth : null; }
+
   window.addEventListener('storage', function (e) {
     if (e.key !== 'exb_auth' && e.key !== LS_KEY) return;
     var a = find(); if (a) { adopt(a); if (!opened) { clearInterval(poll); open(); } }
@@ -126,6 +144,11 @@
     });
     var a = find();
     if (a) { adopt(a); open(); return; }
+    if (window.parent !== window && navigator.onLine !== false) {   // embedded: give the parent page a moment to answer
+      askParent();
+      setTimeout(function () { if (!opened) { var a2 = find(); if (a2) { adopt(a2); open(); } else showGate(''); } }, 1500);
+      return;
+    }
     var l = offlineGrace();
     if (l) { current = null; open(); var bn = el('banner'); if (bn) { bn.textContent = 'Offline: records save on this phone. Sign in with ArcGIS when you have signal to upload them.'; bn.classList.remove('hidden'); } return; }
     showGate('');
