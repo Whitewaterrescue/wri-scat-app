@@ -46,6 +46,8 @@
   <div class="incbar"><label for="incidentSel">Incident</label><select id="incidentSel"></select></div>
   <div class="hint incbar-hint" id="incidentHint"></div>
 
+  <!-- sign-in expired / rejected while the app is open (js/auth.js): one tap to sign in again; saved work stays -->
+  <div class="authbar hidden" id="authBar"><span>Your ArcGIS sign-in has expired. Your saved records are safe on this phone.</span><button class="btn btn-next" type="button" id="authAgain">Sign in again</button></div>
   <div class="banner hidden" id="banner"></div>
   <div class="card hidden" id="a2hsCard">
     <b>Add WRI SCAT to your Home Screen.</b> Saved records are only safe from being cleared by the phone when the app is on your Home Screen.

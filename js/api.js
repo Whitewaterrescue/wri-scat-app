@@ -66,7 +66,7 @@
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({ action: action, payload: body })
         }, timeoutMs || 45000).catch(function (e) {
-          if (e.code === 'auth_required' && g.Auth && a) g.Auth.rejected(a.token);
+          if (e.code === 'auth_required' && g.Auth) g.Auth.rejected(a ? a.token : null);
           throw e;
         });
       });

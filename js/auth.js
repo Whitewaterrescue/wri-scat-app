@@ -52,8 +52,10 @@
     lsSet(LS_LAST, JSON.stringify({ username: a.username, at: Date.now() }));
     if (changed && g.Store) Store.kvSet('agol_auth', { token: a.token, username: a.username, expiresAt: a.expiresAt }).catch(function () {});
     renderUser();
+    authBar(false);
     if (changed) try { window.dispatchEvent(new CustomEvent('auth:changed', { detail: { username: a.username } })); } catch (e) {}
   }
+  function authBar(show) { var b = el('authBar'); if (b) b.classList.toggle('hidden', !show); }
 
   function lastSignIn() { try { return JSON.parse(lsGet(LS_LAST) || 'null'); } catch (e) { return null; } }
   function offlineGrace() {
@@ -139,6 +141,7 @@
 
   function start() {
     var b = el('authSignIn'); if (b) b.addEventListener('click', signIn);
+    var b2 = el('authAgain'); if (b2) b2.addEventListener('click', signIn);
     var u = el('authUser'); if (u) u.addEventListener('click', function () {
       if (confirm('Sign out of ArcGIS on this device? Saved records stay on the phone and upload after the next sign-in.')) signOut();
     });
@@ -165,6 +168,7 @@
       if (current && current.token === token) { current = null; lsDel(LS_KEY); }
       renderUser();
       if (g.Store) Store.kvSet('agol_auth', null).catch(function () {});
+      if (opened && !find()) authBar(true);   // the app is open: offer the sign-in right here (no reload, nothing lost)
     },
     signIn: signIn,
     signOut: signOut
